@@ -1,0 +1,4 @@
+update allocate jgf @TEST_SRCDIR@/data/resource/jgfs/nslots/slot2-allocation.jgf 1 0 3600
+match allocate @TEST_SRCDIR@/data/resource/jobspecs/nslots/slot2-core1.yaml
+match allocate @TEST_SRCDIR@/data/resource/jobspecs/nslots/slot2-core1.yaml
+quit

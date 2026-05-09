@@ -1,0 +1,3 @@
+match allocate @TEST_SRCDIR@/data/resource/jobspecs/nslots/node1-slot2-core1.yaml
+match allocate @TEST_SRCDIR@/data/resource/jobspecs/nslots/node2-slot1-socket1-core4.yaml
+quit
