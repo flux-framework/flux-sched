@@ -169,10 +169,12 @@ static scheduled_point_t *busy_point (planner_t *ctx,
     return nullptr;
 }
 
-// Return the earliest scheduled point at or after on_or_after whose window
-// of duration has request resources, and take each point examined out of
-// the min-time tree, so that the next call continues after the result.
-static int64_t avail_at (planner_t *ctx, int64_t on_or_after, uint64_t duration, int64_t request)
+// Return the earliest scheduled point after bound whose window of duration
+// has request resources, and take each point examined out of the min-time
+// tree, so that the next call continues after the result. If a window is
+// short of resources at a point b, so is each window that starts in
+// (its start, b], so the search resumes after b.
+static int64_t avail_at (planner_t *ctx, int64_t bound, uint64_t duration, int64_t request)
 {
     scheduled_point_t *point = nullptr;
     while ((point = ctx->plan->mt_tree_get_mintime (request))) {
@@ -181,10 +183,12 @@ static int64_t avail_at (planner_t *ctx, int64_t on_or_after, uint64_t duration,
         track_points (ctx->plan->get_avail_time_iter (), point);
         if (!window_in_plan (ctx, at, duration))
             return -1;  // No later point fits either.
-        if (at < on_or_after)
+        if (at <= bound)
             continue;
-        if (!busy_point (ctx, point, at, duration, request))
+        const scheduled_point_t *busy = busy_point (ctx, point, at, duration, request);
+        if (!busy)
             return at;
+        bound = busy->at;
     }
     return -1;
 }
@@ -449,7 +453,17 @@ extern "C" int64_t planner_avail_time_first (planner_t *ctx,
     restore_track_points (ctx);
     ctx->plan->set_avail_time_iter_set (1);
     copy_req (ctx->plan->get_current_request (), on_or_after, duration, request);
-    if ((t = avail_at (ctx, on_or_after, duration, (int64_t)request)) == -1)
+    // on_or_after need not be a scheduled point.
+    if (!window_in_plan (ctx, on_or_after, duration)) {
+        errno = ENOENT;
+        return -1;
+    }
+    scheduled_point_t *point = ctx->plan->sp_tree_get_state (on_or_after);
+    const scheduled_point_t *busy =
+        busy_point (ctx, point, on_or_after, duration, (int64_t)request);
+    if (!busy)
+        return on_or_after;
+    if ((t = avail_at (ctx, busy->at, duration, (int64_t)request)) == -1)
         errno = ENOENT;
     return t;
 }
