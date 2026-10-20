@@ -142,76 +142,70 @@ static int update_points_partial_subtract_span (planner_t *ctx,
     return 0;
 }
 
-static bool span_ok (planner_t *ctx,
-                     scheduled_point_t *start_point,
-                     uint64_t duration,
-                     int64_t request)
+// True if [at, at + duration) lies inside the plan. The sum at + duration
+// can exceed INT64_MAX, so compare duration with the time left instead.
+static inline bool window_in_plan (planner_t *ctx, int64_t at, uint64_t duration)
 {
-    bool ok = true;
-    scheduled_point_t *next_point = nullptr;
-    for (next_point = start_point; next_point != nullptr;
-         next_point = ctx->plan->sp_tree_next (next_point)) {
-        if (next_point->at >= (start_point->at + (int64_t)duration)) {
-            ok = true;
-            break;
-        } else if (request > next_point->remaining) {
-            ctx->plan->mt_tree_remove (start_point);
-            track_points (ctx->plan->get_avail_time_iter (), start_point);
-            ok = false;
-            break;
-        }
-    }
-    return ok;
+    const int64_t plan_end = ctx->plan->get_plan_end ();
+    return at >= ctx->plan->get_plan_start () && at <= plan_end
+           && duration <= static_cast<uint64_t> (plan_end - at);
 }
 
+// Return the first point of [at, at + duration) with fewer than request
+// resources, or nullptr if there is none. point is the scheduled point in
+// effect at at.
+static scheduled_point_t *busy_point (planner_t *ctx,
+                                      scheduled_point_t *point,
+                                      int64_t at,
+                                      uint64_t duration,
+                                      int64_t request)
+{
+    for (; point != nullptr; point = ctx->plan->sp_tree_next (point)) {
+        if (point->at >= at + (int64_t)duration)
+            return nullptr;
+        if (request > point->remaining)
+            return point;
+    }
+    return nullptr;
+}
+
+// Return the earliest scheduled point at or after on_or_after whose window
+// of duration has request resources, and take each point examined out of
+// the min-time tree, so that the next call continues after the result.
 static int64_t avail_at (planner_t *ctx, int64_t on_or_after, uint64_t duration, int64_t request)
 {
-    int64_t at = -1;
-    scheduled_point_t *start_point = nullptr;
-    while ((start_point = ctx->plan->mt_tree_get_mintime (request))) {
-        at = start_point->at;
-        if (at < on_or_after) {
-            ctx->plan->mt_tree_remove (start_point);
-            track_points (ctx->plan->get_avail_time_iter (), start_point);
-            at = -1;
-
-        } else if (span_ok (ctx, start_point, duration, request)) {
-            ctx->plan->mt_tree_remove (start_point);
-            track_points (ctx->plan->get_avail_time_iter (), start_point);
-            if (static_cast<int64_t> (at + duration) > ctx->plan->get_plan_end ())
-                at = -1;
-            break;
-        }
+    scheduled_point_t *point = nullptr;
+    while ((point = ctx->plan->mt_tree_get_mintime (request))) {
+        const int64_t at = point->at;
+        ctx->plan->mt_tree_remove (point);
+        track_points (ctx->plan->get_avail_time_iter (), point);
+        if (!window_in_plan (ctx, at, duration))
+            return -1;  // No later point fits either.
+        if (at < on_or_after)
+            continue;
+        if (!busy_point (ctx, point, at, duration, request))
+            return at;
     }
-    return at;
+    return -1;
 }
 
 static bool avail_during (planner_t *ctx, int64_t at, uint64_t duration, const int64_t request)
 {
-    bool ok = true;
-    if (static_cast<int64_t> (at + duration) > ctx->plan->get_plan_end ()) {
+    if (!window_in_plan (ctx, at, duration)) {
         errno = ERANGE;
         return false;
     }
-
     scheduled_point_t *point = ctx->plan->sp_tree_get_state (at);
-    while (point) {
-        if (point->at >= (at + (int64_t)duration)) {
-            ok = true;
-            break;
-        } else if (request > point->remaining) {
-            errno = EBUSY;
-            ok = false;
-            break;
-        }
-        point = ctx->plan->sp_tree_next (point);
+    if (busy_point (ctx, point, at, duration, request)) {
+        errno = EBUSY;
+        return false;
     }
-    return ok;
+    return true;
 }
 
 static scheduled_point_t *avail_resources_during (planner_t *ctx, int64_t at, uint64_t duration)
 {
-    if (static_cast<int64_t> (at + duration) > ctx->plan->get_plan_end ()) {
+    if (!window_in_plan (ctx, at, duration)) {
         errno = ERANGE;
         return nullptr;
     }
@@ -241,20 +235,15 @@ static inline void erase (planner_t *ctx)
     ctx->plan->erase ();
 }
 
-static inline bool not_feasible (planner_t *ctx,
-                                 int64_t start_time,
-                                 uint64_t duration,
-                                 int64_t request)
+static inline bool not_feasible (planner_t *ctx, int64_t start_time, uint64_t duration)
 {
-    bool rc = (start_time < ctx->plan->get_plan_start ()) || (duration < 1)
-              || (static_cast<int64_t> (start_time + duration - 1) > ctx->plan->get_plan_end ());
-    return rc;
+    return duration < 1 || !window_in_plan (ctx, start_time, duration);
 }
 
 static int span_input_check (planner_t *ctx, int64_t start_time, uint64_t duration, int64_t request)
 {
     int rc = -1;
-    if (!ctx || not_feasible (ctx, start_time, duration, request)) {
+    if (!ctx || not_feasible (ctx, start_time, duration)) {
         errno = EINVAL;
         goto done;
     } else if (request > ctx->plan->get_total_resources () || request < 0) {
