@@ -489,6 +489,12 @@ std::ostream &Flux::Jobspec::operator<< (std::ostream &s, Jobspec const &jobspec
     return s;
 }
 
+std::ostream &Flux::Jobspec::operator<< (std::ostream &s, ResourceCount const &count)
+{
+    s << count.encode ();
+    return s;
+}
+
 std::ostream &Flux::Jobspec::operator<< (std::ostream &s, Resource const &resource)
 {
     s << "- type: " << resource.type << std::endl;
