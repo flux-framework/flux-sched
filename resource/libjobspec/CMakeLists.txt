@@ -1,3 +1,13 @@
+###############################################################
+# Copyright 2023 Lawrence Livermore National Security, LLC
+# and Flux developers.
+#
+# This file is part of the Flux resource manager framework.
+# For details, see https://github.com/flux-framework.
+#
+# SPDX-License-Identifier: LGPL-3.0-only
+###############################################################
+
 add_library ( jobspec_conv STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/constraint.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/constraint.hpp
@@ -8,9 +18,11 @@ add_library ( jobspec_conv STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/parse_error.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/rank_constraint.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/rank_constraint.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/resourcecount.hpp
     )
 add_sanitizers(jobspec_conv)
 target_link_libraries(jobspec_conv PUBLIC flux::hostlist flux::idset
+    flux::resourcecount
     flux::core yaml-cpp PkgConfig::JANSSON 
     PkgConfig::UUID
     fluxion-data

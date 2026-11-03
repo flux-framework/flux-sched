@@ -1,11 +1,11 @@
 /*****************************************************************************\
  * Copyright 2017 Lawrence Livermore National Security, LLC
- * (c.f. AUTHORS, NOTICE.LLNS, LICENSE)
+ * Flux developers.
  *
  * This file is part of the Flux resource manager framework.
  * For details, see https://github.com/flux-framework.
  *
- * SPDX-License-Identifier: LGPL-3.0
+ * SPDX-License-Identifier: LGPL-3.0-only
 \*****************************************************************************/
 
 extern "C" {
@@ -486,6 +486,12 @@ std::ostream &Flux::Jobspec::operator<< (std::ostream &s, Jobspec const &jobspec
         while (std::getline (ss, line))
             s << "      " << line << std::endl;
     }
+    return s;
+}
+
+std::ostream &Flux::Jobspec::operator<< (std::ostream &s, ResourceCount const &count)
+{
+    s << count.encode ();
     return s;
 }
 
