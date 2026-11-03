@@ -1,11 +1,11 @@
 /*****************************************************************************\
  * Copyright 2023 Lawrence Livermore National Security, LLC
- * (c.f. AUTHORS, NOTICE.LLNS, LICENSE)
+ * and Flux developers.
  *
  * This file is part of the Flux resource manager framework.
  * For details, see https://github.com/flux-framework.
  *
- * SPDX-License-Identifier: LGPL-3.0
+ * SPDX-License-Identifier: LGPL-3.0-only
 \*****************************************************************************/
 
 extern "C" {
@@ -209,10 +209,10 @@ struct validate_test validate_tests[] =
          "properties operator value must be an array",
      },
      {
-         "non-string property fails",
-         "{ \"properties\": [ \"foo\", 42 ] }",
+         "non-scalar property fails",
+         "{ \"properties\": [ \"foo\", [42] ] }",
          -1,
-         "non-string property specified",
+         "non-scalar property specified",
      },
      {
          "invalid property string fails",
