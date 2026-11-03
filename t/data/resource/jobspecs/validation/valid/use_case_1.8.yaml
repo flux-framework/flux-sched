@@ -1,7 +1,17 @@
-version: 9999
+###############################################################
+# Copyright 2025 Lawrence Livermore National Security, LLC
+# and Flux developers.
+#
+# This file is part of the Flux resource manager framework.
+# For details, see https://github.com/flux-framework.
+#
+# SPDX-License-Identifier: LGPL-3.0-only
+###############################################################
+
+version: 999
 resources:
   - type: slot
-    count: 4
+    count: "4,9,16,25"
     label: default
     with:
       - type: node
@@ -13,6 +23,7 @@ tasks:
       per_slot: 1
 attributes:
   system:
-    duration: 3600.0
-    constraints:
-      properties: [ "foo$", "+bar" ]
+    duration: 3600.
+    cwd: "/home/flux"
+    environment:
+      HOME: "/home/flux"
