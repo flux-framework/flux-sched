@@ -44,6 +44,7 @@ int resource_reader_jgf_t::set_node_properties (json_t *properties)
     }
     json_object_foreach (properties, name, ranks_json) {
         unsigned int rank;
+        std::string pname, pvalue;
 
         if (!json_is_string (ranks_json)
             || !(ranks = idset_decode (json_string_value (ranks_json)))) {
@@ -51,9 +52,11 @@ int resource_reader_jgf_t::set_node_properties (json_t *properties)
             m_node_properties.clear ();
             return -1;
         }
+
+        split_property (name, pname, pvalue);
         rank = idset_first (ranks);
         while (rank != IDSET_INVALID_ID) {
-            m_node_properties[rank].emplace (name, "");
+            m_node_properties[rank].emplace (pname, pvalue);
             rank = idset_next (ranks, rank);
         }
         idset_destroy (ranks);
