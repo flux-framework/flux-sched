@@ -24,7 +24,9 @@ test_expect_success 'amend R with JGF' '
 	test -s test.jgf &&
 	flux kvs get resource.R | \
 	jq --slurpfile jgf test.jgf \
-	    ".execution.properties.from_r = \"0\" | .scheduling = \$jgf[0]" \
+	    ".execution.properties.from_r = \"0\" |
+	     .execution.properties[\"from_r_valued=42\"] = \"0\" |
+	     .scheduling = \$jgf[0]" \
 	    > test.R
 '
 
@@ -70,6 +72,17 @@ test_expect_success 'JGF nodes include properties from R execution data' '
 	    > property.jgf &&
 	jq -e ".graph.nodes[] | select(.metadata.type == \"node\") |
 	       .metadata.properties.from_r == \"\"" property.jgf
+'
+
+# R has no slot for a property value -- its properties map is name -> rank
+# idset -- so the rlite writer folds the value into the name instead:
+# `from_r_valued` + `42` -> `from_r_valued=42`. The reader splits it back on
+# the first =; a name with no = keeps an empty value, as asserted above.
+test_expect_success 'JGF nodes carry property values from R' '
+	flux proxy $jobid flux ion-resource find property=from_r --format=jgf -q \
+	    > property.jgf &&
+	jq -e ".graph.nodes[] | select(.metadata.type == \"node\") |
+	       .metadata.properties.from_r_valued == \"42\"" property.jgf
 '
 
 test_done

@@ -99,4 +99,85 @@ test_expect_success 'comparison: two jobs fill the two cores of node1, third fai
 	grep "No matching resources found" 007.R.out
 '
 
+#
+# R round-trip (rv1exec reader)
+#
+# R's `properties` map is name -> rank idset, so the value slot is taken by
+# the ranks and there is nowhere to put a property value. Fluxion's rlite
+# writer folds it into the name instead -- `power` + `450` -> `power=450`.
+# The cases above load a JGF, where the value lives in the vertex metadata
+# and survives untouched; these load an R, which is what a nested instance
+# gets with the default rv1_nosched.
+#
+
+test_expect_success 'rv1exec: R carries property values as name=value' '
+	flux R encode --hosts="node[0-1]" --cores=0-1 \
+		--property="power=450:0" --property="power=300:1" \
+		--property="ssd:1" > power.R.json &&
+	jq -e ".execution.properties | has(\"power=450\") and has(\"power=300\")" \
+		power.R.json
+'
+
+test_expect_success 'rv1exec: generate jobspecs for the R round-trip' '
+	flux submit --requires="power:<400" --dry-run hostname > job.p-lt400.json &&
+	flux submit --requires="power:>=400" --dry-run hostname > job.p-ge400.json &&
+	flux submit -N2 --requires=power --dry-run hostname > job.p-present.json &&
+	flux submit --requires=ssd --dry-run hostname > job.ssd.json
+'
+
+# allocate job.$1.json against the rv1exec R; echo the nodes, or "none"
+rv1exec_match() {
+	cat <<-EOF > cmds.$1
+	match allocate job.$1.json
+	quit
+	EOF
+	${query} -L power.R.json -f rv1exec -S CA -P high -F rv1_nosched \
+		-t $1.R.out < cmds.$1 > /dev/null &&
+	if grep -q "No matching resources found" $1.R.out; then
+		echo none
+	else
+		grep -v INFO $1.R.out | jq -r ".execution.nodelist[]"
+	fi
+}
+
+test_expect_success 'rv1exec: power<400 selects node1 (300 W)' '
+	test "$(rv1exec_match p-lt400)" = "node1"
+'
+
+test_expect_success 'rv1exec: power>=400 selects node0 (450 W)' '
+	test "$(rv1exec_match p-ge400)" = "node0"
+'
+
+# RFC 31: `properties` tests presence only, whether or not there is a value
+test_expect_success 'rv1exec: properties:[power] matches both nodes' '
+	test "$(rv1exec_match p-present)" = "node[0-1]"
+'
+
+test_expect_success 'rv1exec: a valueless property still matches' '
+	test "$(rv1exec_match ssd)" = "node1"
+'
+
+# Same guards as set-property (resource/modules/resource.cpp), so the two
+# directions agree: split on the first = only, and a leading or trailing =
+# is not a split at all. get-property prints one "key=value" line per entry.
+test_expect_success 'rv1exec: name=value splits on the first = only' '
+	flux R encode --hosts=node0 --cores=0-1 \
+		--property="power=450:0" --property="ssd:0" \
+		--property="badprop=1=class=random:0" \
+		--property="=450:0" --property="power=:0" > edge.R.json &&
+	cat <<-EOF > cmds.edge &&
+	get-property /cluster0/node0
+	quit
+	EOF
+	${query} -L edge.R.json -f rv1exec -S CA -P high < cmds.edge > edge.out &&
+	cat <<-EOF > edge.expected &&
+	=450=
+	badprop=1=class=random
+	power=450
+	power==
+	ssd=
+	EOF
+	test_cmp edge.expected edge.out
+'
+
 test_done
