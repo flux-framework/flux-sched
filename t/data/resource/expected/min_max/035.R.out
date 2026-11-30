@@ -782,13 +782,6 @@
       ---------------memory7[32:x]
       ------------socket1[1:x]
       ---------node15[1:x]
-      ------rack0[1:s]
-      ---resv_test0[1:s]
-INFO: =============================
-INFO: JOBID=1
-INFO: RESOURCES=ALLOCATED
-INFO: SCHEDULED AT=Now
-INFO: =============================
       ---------------core0[1:x]
       ---------------core1[1:x]
       ---------------core2[1:x]
@@ -1574,13 +1567,6 @@ INFO: =============================
       ---------------memory7[32:x]
       ------------socket1[1:x]
       ---------node31[1:x]
-      ------rack1[1:s]
-      ---resv_test0[1:s]
-INFO: =============================
-INFO: JOBID=2
-INFO: RESOURCES=ALLOCATED
-INFO: SCHEDULED AT=Now
-INFO: =============================
       ---------------core0[1:x]
       ---------------core1[1:x]
       ---------------core2[1:x]
@@ -2366,13 +2352,6 @@ INFO: =============================
       ---------------memory7[32:x]
       ------------socket1[1:x]
       ---------node47[1:x]
-      ------rack2[1:s]
-      ---resv_test0[1:s]
-INFO: =============================
-INFO: JOBID=3
-INFO: RESOURCES=ALLOCATED
-INFO: SCHEDULED AT=Now
-INFO: =============================
       ---------------core0[1:x]
       ---------------core1[1:x]
       ---------------core2[1:x]
@@ -3161,7 +3140,7 @@ INFO: =============================
       ------rack3[1:s]
       ---resv_test0[1:s]
 INFO: =============================
-INFO: JOBID=4
+INFO: JOBID=1
 INFO: RESOURCES=ALLOCATED
 INFO: SCHEDULED AT=Now
 INFO: =============================
@@ -3950,13 +3929,6 @@ INFO: =============================
       ---------------memory7[32:x]
       ------------socket1[1:x]
       ---------node79[1:x]
-      ------rack4[1:s]
-      ---resv_test0[1:s]
-INFO: =============================
-INFO: JOBID=5
-INFO: RESOURCES=ALLOCATED
-INFO: SCHEDULED AT=Now
-INFO: =============================
       ---------------core0[1:x]
       ---------------core1[1:x]
       ---------------core2[1:x]
@@ -4497,6 +4469,13 @@ INFO: =============================
       ---------------memory7[32:x]
       ------------socket1[1:x]
       ---------node90[1:x]
+      ------rack5[1:s]
+      ---resv_test0[1:s]
+INFO: =============================
+INFO: JOBID=2
+INFO: RESOURCES=ALLOCATED
+INFO: SCHEDULED AT=Now
+INFO: =============================
       ---------------core0[1:x]
       ---------------core1[1:x]
       ---------------core2[1:x]
@@ -4742,13 +4721,6 @@ INFO: =============================
       ---------------memory7[32:x]
       ------------socket1[1:x]
       ---------node95[1:x]
-      ------rack5[1:s]
-      ---resv_test0[1:s]
-INFO: =============================
-INFO: JOBID=6
-INFO: RESOURCES=ALLOCATED
-INFO: SCHEDULED AT=Now
-INFO: =============================
       ---------------core0[1:x]
       ---------------core1[1:x]
       ---------------core2[1:x]
@@ -4847,13 +4819,6 @@ INFO: =============================
       ---------------memory7[32:x]
       ------------socket1[1:x]
       ---------node97[1:x]
-      ------rack5[1:s]
-      ---resv_test0[1:s]
-INFO: =============================
-INFO: JOBID=7
-INFO: RESOURCES=ALLOCATED
-INFO: SCHEDULED AT=Now
-INFO: =============================
       ---------------core0[1:x]
       ---------------core1[1:x]
       ---------------core2[1:x]
@@ -4903,6 +4868,13 @@ INFO: =============================
       ---------------memory7[32:x]
       ------------socket1[1:x]
       ---------node98[1:x]
+      ------rack5[1:s]
+      ---resv_test0[1:s]
+INFO: =============================
+INFO: JOBID=3
+INFO: RESOURCES=ALLOCATED
+INFO: SCHEDULED AT=Now
+INFO: =============================
       ---------------core0[1:x]
       ---------------core1[1:x]
       ---------------core2[1:x]
@@ -4952,13 +4924,6 @@ INFO: =============================
       ---------------memory7[32:x]
       ------------socket1[1:x]
       ---------node99[1:x]
-      ------rack5[1:s]
-      ---resv_test0[1:s]
-INFO: =============================
-INFO: JOBID=8
-INFO: RESOURCES=ALLOCATED
-INFO: SCHEDULED AT=Now
-INFO: =============================
       ---------------core0[1:x]
       ---------------core1[1:x]
       ---------------core2[1:x]
@@ -5057,13 +5022,6 @@ INFO: =============================
       ---------------memory7[32:x]
       ------------socket1[1:x]
       ---------node101[1:x]
-      ------rack5[1:s]
-      ---resv_test0[1:s]
-INFO: =============================
-INFO: JOBID=9
-INFO: RESOURCES=ALLOCATED
-INFO: SCHEDULED AT=Now
-INFO: =============================
       ---------------core0[1:x]
       ---------------core1[1:x]
       ---------------core2[1:x]
@@ -5162,13 +5120,6 @@ INFO: =============================
       ---------------memory7[32:x]
       ------------socket1[1:x]
       ---------node103[1:x]
-      ------rack5[1:s]
-      ---resv_test0[1:s]
-INFO: =============================
-INFO: JOBID=10
-INFO: RESOURCES=ALLOCATED
-INFO: SCHEDULED AT=Now
-INFO: =============================
       ---------------core0[1:x]
       ---------------core1[1:x]
       ---------------core2[1:x]
@@ -5267,13 +5218,6 @@ INFO: =============================
       ---------------memory7[32:x]
       ------------socket1[1:x]
       ---------node105[1:x]
-      ------rack5[1:s]
-      ---resv_test0[1:s]
-INFO: =============================
-INFO: JOBID=11
-INFO: RESOURCES=ALLOCATED
-INFO: SCHEDULED AT=Now
-INFO: =============================
       ---------------core0[1:x]
       ---------------core1[1:x]
       ---------------core2[1:x]
@@ -5323,6 +5267,13 @@ INFO: =============================
       ---------------memory7[32:x]
       ------------socket1[1:x]
       ---------node106[1:x]
+      ------rack5[1:s]
+      ---resv_test0[1:s]
+INFO: =============================
+INFO: JOBID=4
+INFO: RESOURCES=ALLOCATED
+INFO: SCHEDULED AT=Now
+INFO: =============================
       ---------------core0[1:x]
       ---------------core1[1:x]
       ---------------core2[1:x]
@@ -5375,11 +5326,11 @@ INFO: =============================
       ------rack5[1:s]
       ---resv_test0[1:s]
 INFO: =============================
-INFO: JOBID=12
+INFO: JOBID=5
 INFO: RESOURCES=ALLOCATED
 INFO: SCHEDULED AT=Now
 INFO: =============================
 INFO: =============================
 INFO: No matching resources found
-INFO: JOBID=13
+INFO: JOBID=6
 INFO: =============================
