@@ -454,6 +454,10 @@ void qmanager_cb_t::jobmanager_free_cb (flux_t *h, const flux_msg_t *msg, const 
                         static_cast<intmax_t> (id));
         goto done;
     }
+    // remove () reconsiders the blocked jobs of this queue only. The next
+    // prepare callback reconsiders the other queues. See the field comment
+    // for why this is set before remove ().
+    ctx->reconsider_after_free = true;
     if ((queue->remove (static_cast<void *> (h), id, final, Rstr)) < 0) {
         flux_log_error (h,
                         "%s: remove (queue=%s id=%jd)",
@@ -556,6 +560,13 @@ void qmanager_cb_t::prep_watcher_cb (flux_reactor_t *r, flux_watcher_t *w, int r
     ctx = static_cast<qmanager_cb_ctx_t *> (arg);
     ctx->pls_sched_loop = false;
     ctx->pls_post_loop = false;
+    if (ctx->reconsider_after_free) {
+        // A free in one queue can unblock jobs of every queue. Reconsider
+        // them one time per reactor turn, not one time per free.
+        ctx->reconsider_after_free = false;
+        for (auto &kv : ctx->queues)
+            kv.second->reconsider_blocked_jobs ();
+    }
     for (auto &kv : ctx->queues) {
         std::shared_ptr<queue_policy_base_t> &queue = kv.second;
         ctx->pls_sched_loop = ctx->pls_sched_loop || queue->is_schedulable ();

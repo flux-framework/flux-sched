@@ -254,7 +254,7 @@ int queue_policy_bf_base_t<reapi_type>::handle_match_failure (flux_jobid_t jobid
         // conditions. This can happen if there are "down" resources.
         // The semantics of our backfill policies are to skip this
         // job, add it to the blocked list, and re-consider when
-        // resource status changes
+        // resource status changes or a free releases resources
         if (m_try_reserve) {
             m_blocked.insert (m_pending.extract (element_iter));
             // avoid counting this toward queue_depth
