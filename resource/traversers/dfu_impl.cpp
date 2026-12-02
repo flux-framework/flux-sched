@@ -1209,6 +1209,19 @@ void dfu_impl_t::set_match_cb (std::shared_ptr<dfu_match_cb_t> m)
     m_match = m;
 }
 
+int dfu_impl_t::set_dom_subsystem ()
+{
+    resource_graph_metadata_t &m = m_graph_db->metadata;
+    if (m.dom_subsystem != m_match->dom_subsystem () && !m.by_jobid.empty ()) {
+        errno = ENOTSUP;
+        m_err_msg += __FUNCTION__;
+        m_err_msg += ": the dominant subsystem cannot change while a job holds state.\n";
+        return -1;
+    }
+    m.dom_subsystem = m_match->dom_subsystem ();
+    return 0;
+}
+
 void dfu_impl_t::clear_err_message ()
 {
     m_err_msg = "";

@@ -771,9 +771,8 @@ int resource_reader_jgf_t::update_vtx_plan (vtx_t v,
         if (update_data.reserved)
             g[v].schedule.reservations[update_data.jobid] = span;
         else
-            g[v].schedule.allocations[update_data.jobid] = span;
-        if (update_data.metadata)
-            update_data.metadata->add_job_vertex (update_data.jobid, v);
+            set_allocation (g, *update_data.metadata, v, update_data.jobid, span);
+        update_data.metadata->add_job_vertex (update_data.jobid, v);
     } else {
         if (avail < g[v].size) {
             // if g[v] has already been allocated/reserved, this is an error
@@ -845,7 +844,7 @@ int resource_reader_jgf_t::cancel_vtx (vtx_t vtx,
     span_it = g[vtx].schedule.allocations.find (update_data.jobid);
     if (span_it != g[vtx].schedule.allocations.end ()) {
         sched_span = span_it->second;
-        g[vtx].schedule.allocations.erase (update_data.jobid);
+        erase_allocation (g, m, vtx, update_data.jobid);
     } else {
         m_err_msg += __FUNCTION__;
         m_err_msg += ": can't find allocation span for job ";
@@ -944,10 +943,9 @@ int resource_reader_jgf_t::undo_vertices (resource_graph_t &g,
                 g[v].schedule.reservations.erase (update_data.jobid);
             } else {
                 span = g[v].schedule.allocations.at (update_data.jobid);
-                g[v].schedule.allocations.erase (update_data.jobid);
+                erase_allocation (g, *update_data.metadata, v, update_data.jobid);
             }
-            if (update_data.metadata)
-                update_data.metadata->remove_job_vertex (update_data.jobid, v);
+            update_data.metadata->remove_job_vertex (update_data.jobid, v);
 
             plans = g[v].schedule.plans;
             if ((rc2 = planner_rem_span (plans, span)) == -1) {
@@ -1146,7 +1144,8 @@ int resource_reader_jgf_t::unpack_edges (resource_graph_t &g,
             goto done;
         // We only add the edge when it connects at least one newly added vertex
         if ((added_vtcs.count (source) == 1) || (added_vtcs.count (target) == 1)) {
-            tie (e, inserted) = add_edge (vmap[source].v, vmap[target].v, g);
+            tie (e, inserted) =
+                attach_edge (g, m, vmap[source].v, vmap[target].v, subsystem_t{subsystem});
             if (inserted == false) {
                 errno = EINVAL;
                 m_err_msg += __FUNCTION__;
@@ -1154,7 +1153,6 @@ int resource_reader_jgf_t::unpack_edges (resource_graph_t &g,
                 m_err_msg += source + std::string (" -> ") + target + ".\n";
                 goto done;
             }
-            g[e].subsystem = subsystem_t{subsystem};
             g[e].idata.member_of[subsystem_t{subsystem}] = true;
             // add this edge to by_outedges metadata
             auto iter = m.by_outedges.find (vmap[source].v);

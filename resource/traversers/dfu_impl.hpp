@@ -136,6 +136,11 @@ class dfu_impl_t {
 
     void set_graph_db (std::shared_ptr<resource_graph_db_t> db);
     void set_match_cb (std::shared_ptr<dfu_match_cb_t> m);
+    /*! Record the dominant subsystem of the matcher in the graph metadata.
+     *  The counts idata.occupied are exact for the recorded subsystem
+     *  only, so a change is refused with ENOTSUP while a job holds state.
+     */
+    int set_dom_subsystem ();
     void clear_err_message ();
     void reset_color ();
     int reset_exclusive_resource_types (const std::set<resource_type_t> &x_types);
