@@ -1,3 +1,14 @@
+flux-sched version 0.58.0 - 2026-12-03
+--------------------------------------
+
+### Fixes
+ * traverser: fix a hang and a crash in subgraph removal (#1575)
+ * testsuite: use updated invalid idset input (#1588)
+ * qmanager: a free in one queue must reconsider blocked jobs in
+   every queue (#1577)
+ * reapi: reject duplicate jobid in reapi_cli match (#1590)
+
+
 flux-sched version 0.57.0 - 2026-11-04
 --------------------------------------
 
