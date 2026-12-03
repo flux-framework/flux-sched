@@ -166,6 +166,9 @@ class resource_reader_base_t {
    protected:
     bool in_allowlist (const std::string &resource);
     int split_hostname (const std::string &hn, std::string &basename, int64_t &id) const;
+    void split_property (const std::string &property,
+                         std::string &name,
+                         std::string &value) const;
     std::set<std::string> allowlist;
     std::string m_err_msg = "";
 };
