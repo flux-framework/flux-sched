@@ -2,10 +2,10 @@ version: 9999
 resources:
   - type: node
     count:
-      min: 2
+      min: 1
       max: 64
       operator: "^"
-      operand: 4
+      operand: 3
     exclusive: true
     with:
     - type: slot
