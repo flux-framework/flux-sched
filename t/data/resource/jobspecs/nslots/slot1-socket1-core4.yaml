@@ -1,0 +1,20 @@
+version: 1
+resources:
+  - type: slot
+    label: default
+    count: 1
+    with:
+    - type: socket
+      count: 1
+      with:
+      - type: core
+        count: 4
+
+attributes:
+  system:
+    duration: 3600
+tasks:
+  - command: [ "hostname" ]
+    slot: default
+    count:
+      per_slot: 1
