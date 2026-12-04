@@ -266,6 +266,7 @@ TEST_CASE ("Initialize REAPI CLI and test add and remove", "[initialize-add-remo
     const std::string add_sgraph = add_buf.str ();
 
     const std::string remove_path = "/medium0/rack0/node0";
+    const std::string rack_path = "/medium0/rack0";
 
     std::shared_ptr<resource_query_t> ctx = nullptr;
     ctx = std::make_shared<resource_query_t> (rgraph, options);
@@ -284,7 +285,17 @@ TEST_CASE ("Initialize REAPI CLI and test add and remove", "[initialize-add-remo
     CHECK (ctx->db->metadata.nodes_up == 0);
     CHECK (detail::reapi_cli_t::add_subgraph (ctx.get (), add_sgraph) == 0);
     CHECK (ctx->db->metadata.nodes_up == 1);
+
+    // Marking the rack down sets status on the rack vertex only.  node0 is
+    // already down and must not be subtracted twice, and the recount after
+    // the remove must treat /medium0/rack0/node3 as down because rack0 is.
+    CHECK (detail::reapi_cli_t::set_status (ctx.get (), rack_path, resource_pool_t::status_t::DOWN)
+           == 0);
+    CHECK (ctx->db->metadata.nodes_up == 0);
     CHECK (detail::reapi_cli_t::remove_subgraph (ctx.get (), remove_path) == 0);
+    CHECK (ctx->db->metadata.nodes_up == 0);
+    CHECK (detail::reapi_cli_t::set_status (ctx.get (), rack_path, resource_pool_t::status_t::UP)
+           == 0);
     CHECK (ctx->db->metadata.nodes_up == 1);
 
     // Removing a path that is not in the graph fails with ENOENT and a message.
