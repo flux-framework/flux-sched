@@ -71,7 +71,7 @@ void allocate_job_on_vertex (resource_graph_db_t &db, vtx_t v, int64_t jobid)
     REQUIRE (pool.schedule.plans != nullptr);
     int64_t sched_span = planner_add_span (pool.schedule.plans, k_base_time, k_duration, 1);
     REQUIRE (sched_span >= 0);
-    pool.schedule.allocations[jobid] = sched_span;
+    set_allocation (db.resource_graph, db.metadata, v, jobid, sched_span);
 
     db.metadata.add_job_vertex (jobid, v);
 }

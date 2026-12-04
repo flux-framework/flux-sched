@@ -107,11 +107,6 @@ int dfu_impl_t::by_excl (const jobmeta_t &meta,
                          bool exclusive_in,
                          const Jobspec::Resource &resource)
 {
-    planner_t *p = NULL;
-    int64_t at = meta.at;
-    int64_t njobs = -1;
-    uint64_t duration = meta.duration;
-
     // If a non-exclusive resource request is explicitly given on a
     // resource that lies under slot, this spec is invalid.
     if (exclusive_in && resource.exclusive == Jobspec::tristate_t::FALSE) {
@@ -122,45 +117,52 @@ int dfu_impl_t::by_excl (const jobmeta_t &meta,
     }
 
     // If a resource request is under slot or an explicit exclusivity is
-    // requested, we check the validity of the visiting vertex using
-    // its x_checker planner.
-    if (exclusive_in || resource.exclusive == Jobspec::tristate_t::TRUE) {
-        // If it's exclusive, the traversal type is an allocation, and
-        // there are no other allocations on the vertex, then proceed. This
-        // check prevents the observed multiple booking issue, where
-        // resources with jobs running beyond their walltime can be
-        // allocated to another job since the planner considers them
-        // available. Note: if Fluxion needs to support shared
-        // resources at the leaf level this check will not catch
-        // multiple booking.
-        // Note: future matches are inherently optimistic with respect to
-        // overrunning jobs. i.e. allocate_orelse_reserve and
-        // without_allocating_future assume that active and planned jobs will
-        // not overrun. Therefore, they will match resources immediately
-        // following an active or planned job's span. However, they will
-        // correctly fail to match `now` resources with an overrunning job.
-        if (at == meta.now
-            && (meta.alloc_type == jobmeta_t::alloc_type_t::AT_ALLOC
-                || meta.alloc_type == jobmeta_t::alloc_type_t::AT_NO_ALLOC)
-            && !(*m_graph)[u].schedule.allocations.empty ()) {
-            errno = EBUSY;
-            return -1;
-        }
-        p = (*m_graph)[u].idata.x_checker;
-        njobs = planner_avail_resources_during (p, at, duration);
-        if (njobs == -1) {
-            m_err_msg += "by_excl: planner_avail_resources_during.\n";
-            m_err_msg += strerror (errno);
-            m_err_msg += ".\n";
-            return -1;
-        } else if (njobs < X_CHECKER_NJOBS) {
-            errno = EBUSY;
-            return -1;
-        }
-    }
+    // requested, examine the jobs that hold the visiting vertex.
+    if (exclusive_in || resource.exclusive == Jobspec::tristate_t::TRUE)
+        return by_x_checker (meta, u);
 
     // All cases reached this point indicate further walk is needed.
     return 0;
+}
+
+int dfu_impl_t::by_x_checker (const jobmeta_t &meta, vtx_t u)
+{
+    // A job that holds u or a descendant of u at the current time, also
+    // after its planned end, refuses an immediate request. The planners
+    // model the planned end only, so the test is the allocation entries
+    // at and below u, which busy () reports in O(1).
+    if (meta.is_immediate () && busy (*m_graph, u)) {
+        errno = EBUSY;
+        return -1;
+    }
+    // Then the window of the request against the spans of the jobs that
+    // hold u or a descendant, also the reservations. A future request
+    // keeps this test only, so a reservation stays optimistic about a
+    // job that runs past its planned end.
+    planner_t *p = (*m_graph)[u].idata.x_checker;
+    int64_t njobs = planner_avail_resources_during (p, meta.at, meta.duration);
+    if (njobs == -1) {
+        m_err_msg += "by_x_checker: planner_avail_resources_during.\n";
+        m_err_msg += strerror (errno);
+        m_err_msg += ".\n";
+        return -1;
+    } else if (njobs < X_CHECKER_NJOBS) {
+        errno = EBUSY;
+        return -1;
+    }
+    return 0;
+}
+
+int dfu_impl_t::by_shadow (const jobmeta_t &meta, subsystem_t s, vtx_t u)
+{
+    // If the type of u is exclusive, the update walk allocates every
+    // descendant of u in the dominant subsystem to the job, also the
+    // descendants that the match did not select (modify_traversal ()).
+    // by_excl () does not run at u if the jobspec names no resource of
+    // the type of u, thus examine u here with the same tests.
+    if (s != m_match->dom_subsystem () || !m_match->is_resource_type_exclusive ((*m_graph)[u].type))
+        return 0;
+    return by_x_checker (meta, u);
 }
 
 int dfu_impl_t::by_subplan (const jobmeta_t &meta,
@@ -283,6 +285,14 @@ int dfu_impl_t::prune (const jobmeta_t &meta,
 
     if (prune_resources (meta, exclusive, s, u, resources) == -1) {
         // errno already set by prune_resources
+        // Prevent Unsatisfiable from escaping from planner again
+        if (errno == ERANGE)
+            errno = EBUSY;
+        return -1;
+    }
+
+    if (by_shadow (meta, s, u) == -1) {
+        // errno already set by by_shadow
         // Prevent Unsatisfiable from escaping from planner again
         if (errno == ERANGE)
             errno = EBUSY;
@@ -1207,6 +1217,19 @@ void dfu_impl_t::set_graph_db (std::shared_ptr<resource_graph_db_t> db)
 void dfu_impl_t::set_match_cb (std::shared_ptr<dfu_match_cb_t> m)
 {
     m_match = m;
+}
+
+int dfu_impl_t::set_dom_subsystem ()
+{
+    resource_graph_metadata_t &m = m_graph_db->metadata;
+    if (m.dom_subsystem != m_match->dom_subsystem () && !m.by_jobid.empty ()) {
+        errno = ENOTSUP;
+        m_err_msg += __FUNCTION__;
+        m_err_msg += ": the dominant subsystem cannot change while a job holds state.\n";
+        return -1;
+    }
+    m.dom_subsystem = m_match->dom_subsystem ();
+    return 0;
 }
 
 void dfu_impl_t::clear_err_message ()

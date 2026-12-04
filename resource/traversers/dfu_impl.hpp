@@ -60,6 +60,15 @@ struct jobmeta_t {
         return m_queue;
     }
 
+    // True if the match is an allocation, or a probe of one, at the
+    // current time. Only such a match must respect jobs that run past
+    // their planned end; a reservation stays optimistic about them.
+    bool is_immediate () const
+    {
+        return at == now
+               && (alloc_type == alloc_type_t::AT_ALLOC || alloc_type == alloc_type_t::AT_NO_ALLOC);
+    }
+
     int build (Jobspec::Jobspec &jobspec,
                alloc_type_t alloc,
                int64_t id,
@@ -136,6 +145,11 @@ class dfu_impl_t {
 
     void set_graph_db (std::shared_ptr<resource_graph_db_t> db);
     void set_match_cb (std::shared_ptr<dfu_match_cb_t> m);
+    /*! Record the dominant subsystem of the matcher in the graph metadata.
+     *  The counts idata.occupied are exact for the recorded subsystem
+     *  only, so a change is refused with ENOTSUP while a job holds state.
+     */
+    int set_dom_subsystem ();
     void clear_err_message ();
     void reset_color ();
     int reset_exclusive_resource_types (const std::set<resource_type_t> &x_types);
@@ -389,6 +403,8 @@ class dfu_impl_t {
                  vtx_t u,
                  bool exclusive_in,
                  const Jobspec::Resource &resource);
+    int by_x_checker (const jobmeta_t &meta, vtx_t u);
+    int by_shadow (const jobmeta_t &meta, subsystem_t s, vtx_t u);
     int by_subplan (const jobmeta_t &meta,
                     subsystem_t s,
                     vtx_t u,
