@@ -126,7 +126,7 @@ node_exclusive
     ``true`` or ``false`` are allowed options. Exclusively allocate compute
     nodes when a match is found.
 
-set_stop_on_1_matches
+stop_on_1_matches
     ``true`` or ``false`` are allowed options. When a match is found, take
     it, without evaluating for potentially more optimal matches.
 
@@ -137,7 +137,7 @@ set_stop_on_1_matches
     # system instance will use node-exclusive
     # scheduling first-match (with nodes of high node IDs
     # selected first).
-    match-policy = "policy=high node_exclusive=true set_stop_on_1_matches=true"
+    match-policy = "policy=high node_exclusive=true stop_on_1_matches=true"
 
 
 EXAMPLE
