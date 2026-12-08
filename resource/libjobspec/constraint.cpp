@@ -14,6 +14,8 @@ extern "C" {
 #endif
 }
 
+#include <cerrno>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 
@@ -58,6 +60,30 @@ class ConditionalConstraint : public Constraint {
     virtual YAML::Node as_yaml () const;
 };
 
+// Numeric comparison against a named resource attribute, following the
+// RFC 43 convention: the attribute name is the constraint operator and the
+// single value is a comparison-prefixed string, e.g. { "power": [ "<400" ] }.
+// A resource with no value for the attribute does not match.
+class ComparisonConstraint : public Constraint {
+   public:
+    ComparisonConstraint (const std::string &, const YAML::Node &);
+    ComparisonConstraint () = default;
+    ~ComparisonConstraint () = default;
+
+    static bool is_comparison (const YAML::Node &operands);
+
+   private:
+    enum class comp_op_t { GTE, LTE, GT, LT };
+    std::string attribute;
+    comp_op_t op = comp_op_t::LT;
+    double target = 0.;
+    std::string raw;
+
+   public:
+    virtual bool match (const Flux::resource_model::resource_t &resource) const;
+    virtual YAML::Node as_yaml () const;
+};
+
 std::unique_ptr<Constraint> Flux::Jobspec::constraint_parser (const YAML::Node &constraint)
 {
     YAML::const_iterator it;
@@ -88,6 +114,9 @@ std::unique_ptr<Constraint> Flux::Jobspec::constraint_parser (const YAML::Node &
     else if (operation == "and" || operation == "or" || operation == "not")
         return std::unique_ptr<ConditionalConstraint> (
             new ConditionalConstraint (operation, operands));
+    else if (ComparisonConstraint::is_comparison (operands))
+        return std::unique_ptr<ComparisonConstraint> (
+            new ComparisonConstraint (operation, operands));
 
     std::string msg = "unknown constraint operator: " + operation;
     throw parse_error (constraint, msg.c_str ());
@@ -203,5 +232,87 @@ YAML::Node ConditionalConstraint::as_yaml () const
     YAML::Node node;
     for (auto &&constraint : values)
         node[op].push_back (constraint->as_yaml ());
+    return node;
+}
+
+// ComparisonConstraint implementation
+//
+
+// An operand list is treated as a comparison iff its first element is a scalar
+// starting with a comparison operator prefix. Arity is checked by the
+// constructor, so a misused comparison gets a specific error. This keeps
+// misspelled known operators (e.g. "propertis") as hard parse errors.
+bool ComparisonConstraint::is_comparison (const YAML::Node &operands)
+{
+    if (operands.size () == 0 || !operands[0].IsScalar ())
+        return false;
+    std::string v = operands[0].as<std::string> ();
+    return !v.empty () && (v[0] == '<' || v[0] == '>');
+}
+
+ComparisonConstraint::ComparisonConstraint (const std::string &operation, const YAML::Node &vals)
+{
+    if (operation.find_first_of ("!&\'\"^`|()<>=") != std::string::npos)
+        throw parse_error (vals, "invalid attribute name in comparison constraint");
+    if (vals.size () != 1 || !vals[0].IsScalar ())
+        throw parse_error (vals, "comparison constraint requires a single string value");
+
+    attribute = operation;
+    raw = vals[0].as<std::string> ();
+
+    std::size_t off = 0;
+    if (raw.rfind (">=", 0) == 0) {
+        op = comp_op_t::GTE;
+        off = 2;
+    } else if (raw.rfind ("<=", 0) == 0) {
+        op = comp_op_t::LTE;
+        off = 2;
+    } else if (raw.rfind (">", 0) == 0) {
+        op = comp_op_t::GT;
+        off = 1;
+    } else if (raw.rfind ("<", 0) == 0) {
+        op = comp_op_t::LT;
+        off = 1;
+    } else {
+        throw parse_error (vals, "comparison operator (>, >=, <, <=) not specified");
+    }
+
+    std::string operand = raw.substr (off);
+    char *endptr = nullptr;
+    errno = 0;
+    target = strtod (operand.c_str (), &endptr);
+    if (errno != 0 || endptr == operand.c_str () || *endptr != '\0')
+        throw parse_error (vals, "comparison value is not a number");
+}
+
+bool ComparisonConstraint::match (const Flux::resource_model::resource_t &r) const
+{
+    auto it = r.properties.find (attribute);
+    if (it == r.properties.end ())
+        return false;
+
+    char *endptr = nullptr;
+    errno = 0;
+    double value = strtod (it->second.c_str (), &endptr);
+    if (errno != 0 || endptr == it->second.c_str () || *endptr != '\0')
+        return false;
+
+    switch (op) {
+        case comp_op_t::GTE:
+            return value >= target;
+        case comp_op_t::LTE:
+            return value <= target;
+        case comp_op_t::GT:
+            return value > target;
+        case comp_op_t::LT:
+            return value < target;
+    }
+    return false;
+}
+
+YAML::Node ComparisonConstraint::as_yaml () const
+{
+    YAML::Node node;
+    node[attribute].push_back (raw);
     return node;
 }

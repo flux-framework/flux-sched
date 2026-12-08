@@ -26,9 +26,9 @@ extern "C" {
 // fake resource type for testing
 struct resource : Flux::resource_model::resource_t {
     resource () {};
-    void add_property (std::string name)
+    void add_property (std::string name, std::string value)
     {
-        properties.insert (std::pair<std::string, std::string> (name, "t"));
+        properties.insert (std::pair<std::string, std::string> (name, value));
     }
 };
 
@@ -148,14 +148,86 @@ struct match_test match_tests[] = {
         "{\"ranks\": [\"1-3\"]}",
         false,
     },
+    {
+        "comparison on absent property does not match",
+        "{\"absent\": [\"<400\"]}",
+        false,
+    },
+    {
+        "comparison on non-numeric value does not match",
+        "{\"yy\": [\">=1000\"]}",
+        false,
+    },
+    {
+        "greater than works",
+        "{\"numeric\": [\">100\"]}",
+        true,
+    },
+    {
+        "greater than at boundary does not match",
+        "{\"numeric\": [\">1000\"]}",
+        false,
+    },
+    {
+        "lesser than works",
+        "{\"numeric\": [\"<100\"]}",
+        false,
+    },
+    {
+        "lesser than at boundary does not match",
+        "{\"numeric\": [\"<1000\"]}",
+        false,
+    },
+    {
+        "greater or equal at boundary matches",
+        "{\"numeric\": [\">=1000\"]}",
+        true,
+    },
+    {
+        "lesser or equal at boundary matches",
+        "{\"numeric\": [\"<=1000\"]}",
+        true,
+    },
+    {
+        "decimal threshold works",
+        "{\"numeric\": [\">999.5\"]}",
+        true,
+    },
+    {
+        "negative threshold works",
+        "{\"numeric\": [\">-5\"]}",
+        true,
+    },
+    {
+        "comparison on empty value does not match",
+        "{\"empty\": [\"<400\"]}",
+        false,
+    },
+    {
+        "comparison inside and",
+        "{\"and\": [ {\"numeric\": [\"<2000\"]}, {\"properties\": [\"xx\"]} ]}",
+        true,
+    },
+    {
+        "comparison inside or",
+        "{\"or\": [ {\"numeric\": [\"<500\"]}, {\"numeric\": [\">500\"]} ]}",
+        true,
+    },
+    {
+        "comparison inside not",
+        "{\"not\": [ {\"numeric\": [\"<2000\"]} ]}",
+        false,
+    },
     {NULL, NULL, false},
 };
 
 void test_match ()
 {
     resource resource;
-    resource.add_property ("xx");
-    resource.add_property ("yy");
+    resource.add_property ("xx", "t");
+    resource.add_property ("yy", "t");
+    resource.add_property ("numeric", "1000");
+    resource.add_property ("empty", "");
     resource.type = resource_model::node_rt;
     resource.name = "foo0";
     resource.basename = "foo";
@@ -253,6 +325,48 @@ struct validate_test validate_tests[] =
          "{\"ranks\": [\"5,1-\"]}",
          -1,
          "Invalid idset `5,1-'",
+     },
+     {
+         "comparison with multiple values fails",
+         "{\"numeric\": [\"<500\", \">100\"]}",
+         -1,
+         "comparison constraint requires a single string value",
+     },
+     {
+         "comparison without operator fails",
+         "{\"power\": [\"400\"]}",
+         -1,
+         "unknown constraint operator: power",
+     },
+     {
+         "comparison with non-number value fails",
+         "{\"power\": [\"<abc\"]}",
+         -1,
+         "comparison value is not a number",
+     },
+     {
+         "comparison with empty value fails",
+         "{\"power\": [\"<\"]}",
+         -1,
+         "comparison value is not a number",
+     },
+     {
+         "comparison with invalid attribute name fails",
+         "{\"po=wer\": [\"<400\"]}",
+         -1,
+         "invalid attribute name in comparison constraint",
+     },
+     {
+         "comparison with non-string value fails",
+         "{\"power\": [400]}",
+         -1,
+         "unknown constraint operator: power",
+     },
+     {
+         "misspelled known operator still fails",
+         "{\"propertis\": [\"ssd\"]}",
+         -1,
+         "unknown constraint operator: propertis",
      },
      {NULL, NULL, 0, NULL}};
 
