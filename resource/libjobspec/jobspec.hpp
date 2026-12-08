@@ -1,11 +1,11 @@
 /*****************************************************************************\
  * Copyright 2017 Lawrence Livermore National Security, LLC
- * (c.f. AUTHORS, NOTICE.LLNS, LICENSE)
+ * and Flux developers.
  *
  * This file is part of the Flux resource manager framework.
  * For details, see https://github.com/flux-framework.
  *
- * SPDX-License-Identifier: LGPL-3.0
+ * SPDX-License-Identifier: LGPL-3.0-only
 \*****************************************************************************/
 
 /*
@@ -34,11 +34,11 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <cstdint>
-#include <limits>
 #include <yaml-cpp/yaml.h>
 
 #include "parse_error.hpp"
 #include "constraint.hpp"
+#include "resourcecount.hpp"
 #include "resource/schema/data_std.hpp"
 
 namespace Flux {
@@ -49,12 +49,7 @@ enum class tristate_t { FALSE, TRUE, UNSPECIFIED };
 class Resource {
    public:
     resource_model::resource_type_t type;
-    struct {
-        unsigned min;
-        unsigned max = std::numeric_limits<unsigned int>::max ();
-        char oper = '+';
-        int operand = 1;
-    } count;
+    ResourceCount count;
     std::string unit;
     std::string label;
     std::string id;

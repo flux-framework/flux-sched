@@ -1,11 +1,11 @@
 /*****************************************************************************\
  * Copyright 2026 Lawrence Livermore National Security, LLC
- * (c.f. AUTHORS, NOTICE.LLNS, LICENSE)
+ * and Flux developers.
  *
  * This file is part of the Flux resource manager framework.
  * For details, see https://github.com/flux-framework.
  *
- * SPDX-License-Identifier: LGPL-3.0
+ * SPDX-License-Identifier: LGPL-3.0-only
 \*****************************************************************************/
 
 extern "C" {
@@ -68,7 +68,7 @@ void collect_non_default_slot_labels (const std::vector<Resource> &resources,
 std::string resource_signature (const Resource &resource)
 {
     std::ostringstream out;
-    out << resource.type << "{" << resource.label << "," << resource.count.min << "}";
+    out << resource.type << "{" << resource.label << "," << resource.count.first () << "}";
 
     if (!resource.with.empty ()) {
         out << "[";
