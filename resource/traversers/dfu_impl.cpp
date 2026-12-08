@@ -367,7 +367,8 @@ const std::vector<Resource> &dfu_impl_t::test (vtx_t u,
                                                const std::vector<Resource> &resources,
                                                bool &pristine,
                                                unsigned int &nslots,
-                                               match_kind_t &spec)
+                                               match_kind_t &spec,
+                                               std::string &label)
 {
     /* Note on the purpose of pristine: we differentiate two similar but
      * distinct cases with this parameter.
@@ -397,6 +398,7 @@ const std::vector<Resource> &dfu_impl_t::test (vtx_t u,
     if ((slot = slot_match (u, slot_resources))) {
         spec = match_kind_t::SLOT_MATCH;
         pristine = false;
+        label = slot_resources->label;
         ret = &(slot_resources->with);
     } else if (match_resources) {
         spec = match_kind_t::RESOURCE_MATCH;
@@ -659,7 +661,7 @@ int dfu_impl_t::aux_upv (const jobmeta_t &meta,
     }
     if (m_match->aux_finish_vtx (u, aux, resources, *m_graph, upv) != 0)
         goto done;
-    if ((rc = resolve (upv, to_parent)) != 0)
+    if ((rc = resolve (upv, to_parent, meta)) != 0)
         goto done;
 done:
     return rc;
@@ -729,6 +731,7 @@ int dfu_impl_t::dom_slot (const jobmeta_t &meta,
                           unsigned int nslots,
                           bool pristine,
                           bool *excl,
+                          const std::string &label,
                           scoring_api_t &dfu)
 {
     int rc;
@@ -773,6 +776,7 @@ int dfu_impl_t::dom_slot (const jobmeta_t &meta,
         edg_group.score = score;
         edg_group.count = 1;
         edg_group.exclusive = 1;
+        edg_group.task_label = label;
         edg_group_vector.push_back (edg_group);
     }
     for (auto &edg_group : edg_group_vector)
@@ -797,10 +801,11 @@ int dfu_impl_t::dom_dfv (const jobmeta_t &meta,
     bool x_inout = x_in;
     bool check_pres = pristine;
     unsigned int nslots = 0;
+    std::string label;
     scoring_api_t dfu;
     planner_t *p = NULL;
     subsystem_t dom = m_match->dom_subsystem ();
-    const std::vector<Resource> &next = test (u, resources, check_pres, nslots, sm);
+    const std::vector<Resource> &next = test (u, resources, check_pres, nslots, sm, label);
 
     m_preorder++;
     if (sm == match_kind_t::NONE_MATCH) {
@@ -815,7 +820,7 @@ int dfu_impl_t::dom_dfv (const jobmeta_t &meta,
     }
     (*m_graph)[u].idata.colors[dom] = m_color.gray ();
     if (sm == match_kind_t::SLOT_MATCH)
-        dom_slot (meta, u, next, nslots, check_pres, &x_inout, dfu);
+        dom_slot (meta, u, next, nslots, check_pres, &x_inout, label, dfu);
     else
         dom_exp (meta, u, next, check_pres, &x_inout, dfu);
     *excl = x_in;
@@ -837,7 +842,7 @@ int dfu_impl_t::dom_dfv (const jobmeta_t &meta,
         // errno set by dom_finish_vtx
         goto done;
     }
-    if ((rc = resolve (dfu, to_parent)) != 0) {
+    if ((rc = resolve (dfu, to_parent, meta)) != 0) {
         // errno set by resolve/enforce
         goto done;
     }
@@ -1038,17 +1043,18 @@ done:
     return rc;
 }
 
-int dfu_impl_t::enforce_constrained (scoring_api_t &dfu)
+int dfu_impl_t::enforce_constrained (scoring_api_t &dfu, const jobmeta_t &meta)
 {
     int rc = 0;
     for (auto subsystem : m_match->subsystems ())
-        rc += enforce (subsystem, dfu, true);
+        rc += enforce (subsystem, dfu, meta, true);
     return rc;
 }
 
 int dfu_impl_t::resolve_graph (vtx_t root,
                                std::vector<Resource> &resources,
                                scoring_api_t &dfu,
+                               const jobmeta_t &meta,
                                bool excl,
                                unsigned int *needs)
 {
@@ -1060,20 +1066,20 @@ int dfu_impl_t::resolve_graph (vtx_t root,
         goto done;
     if (has_remaining (root, resources, dfu) != 0)
         goto done;
-    if (enforce_constrained (dfu) != 0)
+    if (enforce_constrained (dfu, meta) != 0)
         goto done;
     rc = 0;
 done:
     return rc;
 }
 
-int dfu_impl_t::resolve (scoring_api_t &dfu, scoring_api_t &to_parent)
+int dfu_impl_t::resolve (scoring_api_t &dfu, scoring_api_t &to_parent, const jobmeta_t &meta)
 {
     int rc = 0;
     if (dfu.overall_score () > MATCH_UNMET) {
         if (dfu.hier_constrain_now ()) {
             for (auto subsystem : m_match->subsystems ())
-                rc += enforce (subsystem, dfu);
+                rc += enforce (subsystem, dfu, meta);
         } else {
             to_parent.merge (dfu);
         }
@@ -1090,7 +1096,10 @@ std::optional<edg_t> find_parent_edge (vtx_t v, resource_graph_t &g, subsystem_t
     return std::nullopt;
 }
 
-int dfu_impl_t::enforce (subsystem_t subsystem, scoring_api_t &dfu, bool enforce_unconstrained)
+int dfu_impl_t::enforce (subsystem_t subsystem,
+                         scoring_api_t &dfu,
+                         const jobmeta_t &meta,
+                         bool enforce_unconstrained)
 {
     int rc = 0;
     try {
@@ -1106,10 +1115,26 @@ int dfu_impl_t::enforce (subsystem_t subsystem, scoring_api_t &dfu, bool enforce
                 if (dfu.at (subsystem, t, i).root)
                     continue;
                 const eval_egroup_t &egroup = dfu.at (subsystem, t, i);
+                bool eg_leader = true;
+                bool is_task_slot = (!egroup.task_label.empty ()
+                                     && std::find (meta.task_labels.begin (),
+                                                   meta.task_labels.end (),
+                                                   egroup.task_label)
+                                            != meta.task_labels.end ());
                 for (auto &e : egroup.edges) {
                     (*m_graph)[e.edge].idata.set_for_trav_update (e.needs,
                                                                   e.exclusive,
                                                                   m_sequence_number);
+                    // if the egroup refers to a slot, set the edge group leader and members
+                    if (t == slot_rt && subsystem == dom && is_task_slot) {
+                        (*m_graph)[e.edge].idata.set_slot_role (
+                            eg_leader ? relation_infra_t::slot_role_t::LEADER
+                                      : relation_infra_t::slot_role_t::MEMBER);
+                        eg_leader = false;
+                    } else {
+                        (*m_graph)[e.edge].idata.set_slot_role (
+                            relation_infra_t::slot_role_t::NONE);
+                    }
                     // we need to resolve unconstrained resources up to the root in the dominant
                     // subsystem
                     if (enforce_unconstrained && subsystem == dom) {
@@ -1333,7 +1358,7 @@ int dfu_impl_t::select (std::vector<Jobspec::Resource> &resources,
         eval_egroup_t egrp (dfu.overall_score (), dfu.avail (), 0, excl, true);
         egrp.edges.push_back (ev_edg);
         dfu.add (dom, (*m_graph)[root].type, egrp);
-        rc = resolve_graph (root, resources, dfu, excl, &needs);
+        rc = resolve_graph (root, resources, dfu, meta, excl, &needs);
         if (rc < 0) {
             // resolve_graph() doesn't have an errno contract.
             // Set errno = ENODEV (unsatisfiable) when it fails.
