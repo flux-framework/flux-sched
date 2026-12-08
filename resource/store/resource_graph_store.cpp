@@ -53,6 +53,30 @@ void resource_graph_metadata_t::initialize_node_stats (resource_graph_t const &g
     }
 }
 
+void Flux::resource_model::propagate_busy (resource_graph_t &g,
+                                           const resource_graph_metadata_t &m,
+                                           vtx_t v,
+                                           int delta)
+{
+    std::vector<vtx_t> work{v};
+    while (!work.empty ()) {
+        vtx_t u = work.back ();
+        work.pop_back ();
+        for (auto [ei, ei_end] = boost::in_edges (u, g); ei != ei_end; ++ei) {
+            if (g[*ei].subsystem != m.dom_subsystem)
+                continue;
+            vtx_t p = boost::source (*ei, g);
+            uint32_t &count = g[p].idata.occupied;
+            if (delta < 0 && count == 0)
+                continue;  // never below zero; a wrong count stays visible in the tests
+            const bool was_busy = busy (g, p);
+            count += delta;
+            if (busy (g, p) != was_busy)
+                work.push_back (p);
+        }
+    }
+}
+
 void resource_graph_metadata_t::add_job_vertex (int64_t jobid, vtx_t v)
 {
     by_jobid[jobid].insert (v);

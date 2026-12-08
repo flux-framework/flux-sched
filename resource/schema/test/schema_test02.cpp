@@ -30,6 +30,7 @@ static int test_constructors_and_overload ()
     size_t len = 5;
     pool_infra_t *infra1, *infra2, *infra3, *infra4, *infra5 = nullptr;
     pool_infra_t *infra6, *infra7, *infra8, *infra9, *infra10 = nullptr;
+    pool_infra_t *infra11 = nullptr;
     uint64_t resource_total = 100000;
     const char resource_type[] = "core";
     const uint64_t resource_totals[] = {10, 20, 30, 40, 50};
@@ -164,6 +165,27 @@ static int test_constructors_and_overload ()
     bo = (bo || !(*infra10 == *infra1));
     ok (!bo, "pool_infra_t ctor works");
 
+    infra1->occupied = 2;
+    infra2->occupied = 2;
+    bo = (bo || !(*infra1 == *infra2));
+    ok (!bo, "two pool_infra_t with the same nonzero occupied equal");
+
+    infra2->occupied = 3;
+    bo = (bo || (*infra1 == *infra2));
+    ok (!bo, "two pool_infra_t with a different occupied not equal");
+
+    infra11 = new pool_infra_t (*infra1);
+    bo = (bo || infra11->occupied != 2 || !(*infra11 == *infra1));
+    ok (!bo, "copied pool_infra_t has the nonzero occupied of rhs pool_infra_t");
+
+    *infra4 = *infra1;
+    bo = (bo || infra4->occupied != 2 || !(*infra4 == *infra1));
+    ok (!bo, "assigned pool_infra_t has the nonzero occupied of rhs pool_infra_t");
+
+    infra4->scrub ();
+    bo = (bo || infra4->occupied != 0);
+    ok (!bo, "scrubbed pool_infra_t has occupied 0");
+
     delete infra1;
     delete infra2;
     delete infra3;
@@ -174,13 +196,14 @@ static int test_constructors_and_overload ()
     delete infra8;
     delete infra9;
     delete infra10;
+    delete infra11;
 
     return 0;
 }
 
 int main (int argc, char *argv[])
 {
-    plan (12);
+    plan (17);
 
     test_constructors_and_overload ();
 

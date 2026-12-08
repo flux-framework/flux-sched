@@ -344,6 +344,8 @@ int dfu_traverser_t::initialize ()
 
     m_initialized = false;
     traverser->reset_color ();
+    if (traverser->set_dom_subsystem () != 0)
+        return -1;
     for (auto &subsystem : get_match_cb ()->subsystems ()) {
         std::map<resource_type_t, int64_t> from_dfv;
         if (get_graph_db ()->metadata.roots.find (subsystem)

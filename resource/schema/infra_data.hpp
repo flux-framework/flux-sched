@@ -46,6 +46,12 @@ struct pool_infra_t : public infra_base_t {
     std::map<int64_t, int64_t> tags;
     std::map<int64_t, int64_t> x_spans;
     std::map<int64_t, int64_t> job2span;
+    // Invariant: the number of out-edges of this vertex in the dominant
+    // subsystem whose target holds an allocation entry or has a nonzero
+    // count of its own. The functions in resource_graph_store.hpp that
+    // change schedule.allocations or the edges keep it exact; nothing
+    // else may change it.
+    uint32_t occupied = 0;
     planner_t *x_checker = NULL;
     subsystem_key_vec<planner_multi_t *> subplans;
     subsystem_key_vec<uint64_t> colors;

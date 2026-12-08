@@ -58,6 +58,10 @@ struct resource_graph_metadata_t {
         by_outedges;
     graph_duration_t graph_duration;
     int64_t nodes_up = 0;
+    // The subsystem whose edges the allocation walk follows. The traverser
+    // sets it at initialization. idata.occupied counts the out-edges of
+    // this subsystem only.
+    subsystem_t dom_subsystem = containment_sub;
 
     /*! Set the resource graph duration.
      *
@@ -90,6 +94,96 @@ struct resource_graph_metadata_t {
      */
     bool verify_job_index (const resource_graph_t &g) const;
 };
+
+/*! True if a job holds v or a descendant of v in the dominant subsystem:
+ *  v has an allocation entry, or an out-edge to a vertex that is busy.
+ *  O(1), from idata.occupied.
+ */
+inline bool busy (const resource_graph_t &g, vtx_t v)
+{
+    return !g[v].schedule.allocations.empty () || g[v].idata.occupied != 0;
+}
+
+/*! v became busy (delta 1) or free (delta -1). Add delta to the count of
+ *  each parent of v in the dominant subsystem, and continue to the
+ *  parents of each parent whose busy state changed. A parent that holds
+ *  an allocation entry, or that has another busy child, stays busy, and
+ *  its ancestors do not change. Precondition: the dominant subsystem has
+ *  no cycle.
+ */
+void propagate_busy (resource_graph_t &g, const resource_graph_metadata_t &m, vtx_t v, int delta);
+
+//! Set the allocation span of a job on v, and keep idata.occupied exact.
+inline void set_allocation (resource_graph_t &g,
+                            const resource_graph_metadata_t &m,
+                            vtx_t v,
+                            int64_t jobid,
+                            int64_t span)
+{
+    const bool was_busy = busy (g, v);
+    g[v].schedule.allocations.insert_or_assign (jobid, span);
+    if (!was_busy)
+        propagate_busy (g, m, v, 1);
+}
+
+//! Erase the allocation span of a job on v, and keep idata.occupied exact.
+inline void erase_allocation (resource_graph_t &g,
+                              const resource_graph_metadata_t &m,
+                              vtx_t v,
+                              int64_t jobid)
+{
+    if (g[v].schedule.allocations.erase (jobid) != 0 && !busy (g, v))
+        propagate_busy (g, m, v, -1);
+}
+
+//! Erase all allocation spans on v, and keep idata.occupied exact.
+inline void clear_allocations (resource_graph_t &g, const resource_graph_metadata_t &m, vtx_t v)
+{
+    if (g[v].schedule.allocations.empty ())
+        return;
+    g[v].schedule.allocations.clear ();
+    if (!busy (g, v))
+        propagate_busy (g, m, v, -1);
+}
+
+/*! Remove every edge of v. If v is busy, its parents lose a busy child
+ *  first, so their counts stay exact. Without out-edges, v has no busy
+ *  child, so its count is 0. v keeps its allocation entries; no match
+ *  examines a vertex that has no edges.
+ */
+inline void detach_vertex (resource_graph_t &g, const resource_graph_metadata_t &m, vtx_t v)
+{
+    if (busy (g, v))
+        propagate_busy (g, m, v, -1);
+    boost::clear_vertex (v, g);
+    g[v].idata.occupied = 0;
+}
+
+/*! Insert the edge src -> tgt in the subsystem s, as boost::add_edge ()
+ *  does, and keep idata.occupied exact. In the dominant subsystem, a
+ *  busy tgt is one more busy child of src, and if src was free, each
+ *  parent of src gains a busy child too. The count of tgt does not
+ *  change: its out-edges are the same. Return the edge and true, or
+ *  false if the graph refused the edge.
+ */
+inline std::pair<edg_t, bool> attach_edge (resource_graph_t &g,
+                                           const resource_graph_metadata_t &m,
+                                           vtx_t src,
+                                           vtx_t tgt,
+                                           subsystem_t s)
+{
+    auto [e, inserted] = boost::add_edge (src, tgt, g);
+    if (!inserted)
+        return {e, false};
+    g[e].subsystem = s;
+    if (s == m.dom_subsystem && busy (g, tgt)) {
+        const bool was_busy = busy (g, src);
+        g[src].idata.occupied++;
+        if (!was_busy)
+            propagate_busy (g, m, src, 1);
+    }
+    return {e, true};
+}
 
 /*! Resource graph data store.
  *  Adjacency_list graph, roots of this graph and various indexing.

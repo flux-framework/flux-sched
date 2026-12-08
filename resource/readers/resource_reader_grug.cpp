@@ -46,7 +46,7 @@ class dfs_emitter_t : public boost::default_dfs_visitor {
 
    private:
     vtx_t emit_vertex (ggv_t u, gge_t e, const gg_t &recipe, vtx_t src_v, int i, int sz, int j);
-    int raw_edge (vtx_t src_v, vtx_t tgt_v, edg_t &e);
+    int raw_edge (vtx_t src_v, vtx_t tgt_v, subsystem_t s, edg_t &e);
     void emit_edges (gge_t e, const gg_t &recipe, vtx_t src_v, vtx_t tgt_v);
     int path_prefix (const std::string &pth, int upl, std::string &pref);
     int gen_id (gge_t e, const gg_t &recipe, int i, int sz, int j);
@@ -118,12 +118,13 @@ int dfs_emitter_t::gen_id (gge_t e, const gg_t &recipe, int i, int sz, int j)
            + (i * recipe[e].id_stride);
 }
 
-int dfs_emitter_t::raw_edge (vtx_t src_v, vtx_t tgt_v, edg_t &e)
+int dfs_emitter_t::raw_edge (vtx_t src_v, vtx_t tgt_v, subsystem_t s, edg_t &e)
 {
     bool inserted;
     out_edg_iterator_t ei, ee;
     resource_graph_t &g = *m_g_p;
 
+    // An edge that exists keeps its subsystem.
     tie (ei, ee) = out_edges (src_v, g);
     for (; ei != ee; ++ei) {
         if (target (*ei, g) == tgt_v) {
@@ -131,7 +132,7 @@ int dfs_emitter_t::raw_edge (vtx_t src_v, vtx_t tgt_v, edg_t &e)
             return 0;
         }
     }
-    tie (e, inserted) = add_edge (src_v, tgt_v, g);
+    tie (e, inserted) = attach_edge (g, *m_gm_p, src_v, tgt_v, s);
     if (!inserted) {
         errno = ENOMEM;
         m_err_msg += "error inserting a new edge: " + g[src_v].name + " -> " + g[tgt_v].name + "; ";
@@ -170,10 +171,9 @@ void dfs_emitter_t::emit_edges (gge_t ge, const gg_t &recipe, vtx_t src_v, vtx_t
     edg_t e;
     int rc = 0;
     resource_graph_t &g = *m_g_p;
-    if ((rc = raw_edge (src_v, tgt_v, e)) < 0)
+    if ((rc = raw_edge (src_v, tgt_v, recipe[ge].e_subsystem, e)) < 0)
         return;
     g[e].idata.member_of[recipe[ge].e_subsystem] = true;
-    g[e].subsystem = recipe[ge].e_subsystem;
 }
 
 vtx_t dfs_emitter_t::emit_vertex (ggv_t u,

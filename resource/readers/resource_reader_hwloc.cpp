@@ -382,7 +382,7 @@ int resource_reader_hwloc_t::walk_hwloc (resource_graph_t &g,
         edg_t e;
         bool inserted;  // set to false when we try and insert a parallel edge
 
-        tie (e, inserted) = add_edge (parent, v, g);
+        tie (e, inserted) = attach_edge (g, m, parent, v, subsys);
         if (!inserted) {
             errno = ENOMEM;
             m_err_msg +=
@@ -390,7 +390,6 @@ int resource_reader_hwloc_t::walk_hwloc (resource_graph_t &g,
             return -1;
         }
         g[e].idata.member_of[subsys] = true;
-        g[e].subsystem = subsys;
         if (add_metadata (m, e, parent, v, g) < 0)
             return -1;
     }
