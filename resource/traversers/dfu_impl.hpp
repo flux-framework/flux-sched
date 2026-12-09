@@ -667,6 +667,11 @@ class dfu_impl_t {
     int find_subgraph_root (const std::vector<vtx_t> &vtcs, vtx_t &sub_root);
     int get_subgraph_vertices (vtx_t vtx, std::set<vtx_t> &vtx_set);
     int get_parent_vtx (vtx_t vtx, vtx_t &parent_vtx);
+
+    // Status and up node accounting
+    bool ancestor_down (vtx_t vtx);
+    int64_t count_up_nodes (vtx_t vtx);
+    void set_status (vtx_t vtx, resource_pool_t::status_t status);
     int remove_metadata_outedges (vtx_t source_vertex, vtx_t dest_vertex);
     void remove_graph_metadata (vtx_t v);
     int remove_subgraph (const std::vector<vtx_t> &roots, std::set<vtx_t> &vertices);

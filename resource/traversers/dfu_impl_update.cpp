@@ -832,6 +832,7 @@ int dfu_impl_t::remove_subgraph (const std::vector<vtx_t> &roots, std::set<vtx_t
         boost::clear_vertex (vtx, *m_graph);
         remove_graph_metadata (vtx);
     }
+    m_graph_db->metadata.initialize_node_stats (*m_graph);
 
     return 0;
 }
@@ -1212,11 +1213,54 @@ int dfu_impl_t::remove (vtx_t root, const std::set<int64_t> &ranks)
     return rc;
 }
 
+bool dfu_impl_t::ancestor_down (vtx_t vtx)
+{
+    vtx_t parent_vtx = boost::graph_traits<resource_graph_t>::null_vertex ();
+    while (get_parent_vtx (vtx, parent_vtx) == 0) {
+        if ((*m_graph)[parent_vtx].status != resource_pool_t::status_t::UP)
+            return true;
+        vtx = parent_vtx;
+    }
+    return false;
+}
+
+int64_t dfu_impl_t::count_up_nodes (vtx_t vtx)
+{
+    // Nodes do not contain nodes, so there is no need to descend further.
+    if ((*m_graph)[vtx].type == node_rt)
+        return 1;
+    int64_t count = 0;
+    subsystem_t dom = m_match->dom_subsystem ();
+    f_out_edg_iterator_t ei, ei_end;
+
+    for (tie (ei, ei_end) = out_edges (vtx, *m_graph); ei != ei_end; ++ei) {
+        if ((*m_graph)[*ei].subsystem != dom)
+            continue;
+        vtx_t next_vtx = target (*ei, *m_graph);
+        // A down vertex hides its whole subtree, so stop there.
+        if ((*m_graph)[next_vtx].status == resource_pool_t::status_t::UP)
+            count += count_up_nodes (next_vtx);
+    }
+    return count;
+}
+
+void dfu_impl_t::set_status (vtx_t vtx, resource_pool_t::status_t status)
+{
+    if ((*m_graph)[vtx].status == status)
+        return;
+    // Marking a vertex sets status on that vertex alone.  A node is up only
+    // if it and every ancestor are up, so the change in up nodes is the
+    // number of nodes under vtx not hidden by a down vertex, and zero when
+    // an ancestor of vtx is already down.
+    int64_t count = ancestor_down (vtx) ? 0 : count_up_nodes (vtx);
+    (*m_graph)[vtx].status = status;
+    m_graph_db->metadata.update_node_stats (count, status);
+}
+
 int dfu_impl_t::mark (const std::string &root_path, resource_pool_t::status_t status)
 {
     std::map<std::string, std::vector<vtx_t>>::const_iterator vit_root =
         m_graph_db->metadata.by_path.find (root_path);
-    std::set<vtx_t> vtx_set;
 
     if (vit_root == m_graph_db->metadata.by_path.end ()) {
         errno = EINVAL;
@@ -1224,18 +1268,8 @@ int dfu_impl_t::mark (const std::string &root_path, resource_pool_t::status_t st
         m_err_msg += ": could not find subtree path (" + root_path + ") in resource graph.\n";
         return -1;
     }
-    for (auto &v : vit_root->second) {
-        // Ensure node stats idempotence
-        if ((*m_graph)[v].status != status) {
-            (*m_graph)[v].status = status;
-            vtx_set.insert (v);
-            get_subgraph_vertices (v, vtx_set);
-        }
-    }
-    for (const auto &v : vtx_set) {
-        if ((*m_graph)[v].type == node_rt)
-            m_graph_db->metadata.update_node_stats ((*m_graph)[v].size, status);
-    }
+    for (auto &v : vit_root->second)
+        set_status (v, status);
 
     return 0;
 }
@@ -1248,7 +1282,6 @@ int dfu_impl_t::mark (std::set<int64_t> &ranks, resource_pool_t::status_t status
         subsystem_t dom = m_match->dom_subsystem ();
         vtx_t subtree_root;
 
-        int total = 0;
         for (auto &rank : ranks) {
             // Now iterate through subgraphs keyed by rank and
             // set status appropriately
@@ -1266,13 +1299,8 @@ int dfu_impl_t::mark (std::set<int64_t> &ranks, resource_pool_t::status_t status
                     subtree_root = v;
                 }
             }
-            // Ensure node stats idempotence
-            if ((*m_graph)[subtree_root].status != status) {
-                (*m_graph)[subtree_root].status = status;
-                ++total;
-            }
+            set_status (subtree_root, status);
         }
-        m_graph_db->metadata.update_node_stats (total, status);
     } catch (std::out_of_range &) {
         errno = ENOENT;
         return -1;
@@ -1317,6 +1345,9 @@ int dfu_impl_t::remove_subgraph (const std::string &target)
 
     auto iter = m_graph_db->metadata.by_path.find (target);
     if (iter == m_graph_db->metadata.by_path.end ()) {
+        m_err_msg += __FUNCTION__;
+        m_err_msg += ": " + target + " not found\n";
+        errno = ENOENT;
         return -1;
     }
     for (const auto &v : iter->second) {

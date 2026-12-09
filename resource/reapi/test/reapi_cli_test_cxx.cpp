@@ -6,6 +6,7 @@
 #include <resource/schema/resource_graph.hpp>
 #include <fstream>
 #include <cstdlib>
+#include <cerrno>
 
 namespace Flux::resource_model::detail {
 
@@ -265,6 +266,7 @@ TEST_CASE ("Initialize REAPI CLI and test add and remove", "[initialize-add-remo
     const std::string add_sgraph = add_buf.str ();
 
     const std::string remove_path = "/medium0/rack0/node0";
+    const std::string rack_path = "/medium0/rack0";
 
     std::shared_ptr<resource_query_t> ctx = nullptr;
     ctx = std::make_shared<resource_query_t> (rgraph, options);
@@ -274,9 +276,33 @@ TEST_CASE ("Initialize REAPI CLI and test add and remove", "[initialize-add-remo
     REQUIRE (detail::reapi_cli_t::add_subgraph (ctx.get (), "") != 0);
     REQUIRE (detail::reapi_cli_t::remove_subgraph (ctx.get (), "") != 0);
 
-    // Valid add then remove.
+    // Valid add then remove.  Mark the existing node down first so the
+    // up node recount on add must skip down nodes rather than subtract them.
+    CHECK (ctx->db->metadata.nodes_up == 1);
+    CHECK (
+        detail::reapi_cli_t::set_status (ctx.get (), remove_path, resource_pool_t::status_t::DOWN)
+        == 0);
+    CHECK (ctx->db->metadata.nodes_up == 0);
     CHECK (detail::reapi_cli_t::add_subgraph (ctx.get (), add_sgraph) == 0);
+    CHECK (ctx->db->metadata.nodes_up == 1);
+
+    // Marking the rack down sets status on the rack vertex only.  node0 is
+    // already down and must not be subtracted twice, and the recount after
+    // the remove must treat /medium0/rack0/node3 as down because rack0 is.
+    CHECK (detail::reapi_cli_t::set_status (ctx.get (), rack_path, resource_pool_t::status_t::DOWN)
+           == 0);
+    CHECK (ctx->db->metadata.nodes_up == 0);
     CHECK (detail::reapi_cli_t::remove_subgraph (ctx.get (), remove_path) == 0);
+    CHECK (ctx->db->metadata.nodes_up == 0);
+    CHECK (detail::reapi_cli_t::set_status (ctx.get (), rack_path, resource_pool_t::status_t::UP)
+           == 0);
+    CHECK (ctx->db->metadata.nodes_up == 1);
+
+    // Removing a path that is not in the graph fails with ENOENT and a message.
+    errno = 0;
+    CHECK (detail::reapi_cli_t::remove_subgraph (ctx.get (), "/medium0/rack0/nonexistent") != 0);
+    CHECK (errno == ENOENT);
+    CHECK (ctx->get_resource_query_err_msg ().find ("not found") != std::string::npos);
 }
 
 TEST_CASE ("Test the graph idempotence of certain match operations", "[match C++]")

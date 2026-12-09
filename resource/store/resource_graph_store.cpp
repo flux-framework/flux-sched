@@ -42,14 +42,38 @@ void resource_graph_metadata_t::update_node_stats (int count, resource_pool_t::s
     }
 }
 
+// A node is up only if it and every containment ancestor are up, since
+// marking a vertex down (e.g. a rack) sets status on that vertex alone.
+static bool node_is_up (resource_graph_t const &g, vtx_t v)
+{
+    while (true) {
+        if (g[v].status != resource_pool_t::status_t::UP)
+            return false;
+        bool has_parent = false;
+        boost::graph_traits<resource_graph_t>::in_edge_iterator ei, ei_end;
+        for (boost::tie (ei, ei_end) = boost::in_edges (v, g); ei != ei_end; ++ei) {
+            // assume containment is dominant subsystem
+            if (g[*ei].subsystem == containment_sub) {
+                v = boost::source (*ei, g);
+                has_parent = true;
+                break;
+            }
+        }
+        if (!has_parent)
+            return true;
+    }
+}
+
 void resource_graph_metadata_t::initialize_node_stats (resource_graph_t const &g)
 {
+    nodes_up = 0;
     const auto by_type_iter = by_type.find (resource_model::node_rt);
     if (by_type_iter == by_type.end ())
         return;
     auto &all_nodes = by_type_iter->second;
     for (auto const &node_vtx : all_nodes) {
-        update_node_stats (1, g[node_vtx].status);
+        if (node_is_up (g, node_vtx))
+            nodes_up++;
     }
 }
 
