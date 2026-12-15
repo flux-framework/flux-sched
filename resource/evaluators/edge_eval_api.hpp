@@ -40,6 +40,10 @@ struct eval_egroup_t {
     unsigned int needs = 0;
     unsigned int exclusive = 0;
     bool root = false;
+    //! Attempt-local token of the task slot candidate this group
+    //! represents, or 0 if the group is not a task slot candidate.
+    //! Only meaningful within the traversal epoch that created it.
+    uint64_t slot_token = 0;
     std::vector<eval_edg_t> edges;
 };
 
