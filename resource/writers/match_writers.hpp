@@ -15,6 +15,9 @@
 #include <string>
 #include <sstream>
 #include <set>
+#include <map>
+#include <vector>
+#include <utility>
 
 extern "C" {
 #include <jansson.h>
@@ -35,6 +38,18 @@ enum class match_format_t {
     RV1_NOSCHED,
     RV1_SHORTHAND,
     PRETTY_SIMPLE
+};
+
+/*! An RFC 20 task slot group on one execution target: `count` task slots
+ *  with label `label` whose resources are `ids` (logical IDs per type,
+ *  sorted). The traverser produces one group with count 1 per selected
+ *  task slot.
+ */
+struct task_slot_t {
+    int64_t rank = -1;
+    std::string label;
+    int64_t count = 1;
+    std::map<resource_type_t, std::vector<int64_t>> ids;
 };
 
 /*! Base match writers class for a matched resource set
@@ -68,6 +83,25 @@ class match_writers_t {
     virtual int emit_attrs (const std::string &k, const std::string &v)
     {
         return 0;
+    }
+    /*! Supply the complete RFC 20 task slot groups of the allocation being
+     *  emitted, before its vertices are emitted. Writers without execution
+     *  metadata ignore them.
+     */
+    virtual int emit_slots (const std::vector<task_slot_t> &slots)
+    {
+        return 0;
+    }
+    /*! After all vertices were emitted, check that the slot groups agree
+     *  with the emitted resources. Returns -1 with errno set otherwise.
+     */
+    virtual int finish_slots ()
+    {
+        return 0;
+    }
+    //! Discard any slot groups supplied for the current operation
+    virtual void reset_slots ()
+    {
     }
     int compress_ids (std::stringstream &o, const std::vector<int64_t> &ids);
     int compress_hosts (const std::vector<std::string> &hosts,
