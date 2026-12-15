@@ -629,6 +629,20 @@ class dfu_impl_t {
     void register_slot_candidate (const jobmeta_t &meta,
                                   const Jobspec::Resource &slot,
                                   eval_egroup_t &egroup);
+    /*! Collect validated task slots from the edges selected in the
+     *  current epoch. Returns 0 and fills slots (or leaves it empty and
+     *  sets present = false if slots are not emitted); -1 with errno and
+     *  m_err_msg set if output is required but cannot be produced.
+     */
+    int collect_slots (vtx_t root,
+                       const jobmeta_t &meta,
+                       std::vector<task_slot_t> &slots,
+                       bool &present);
+    int collect_slot_members (vtx_t u,
+                              int64_t rank,
+                              std::set<vtx_t> &visited,
+                              std::map<uint64_t, std::vector<std::pair<edg_t, int64_t>>> &members,
+                              bool &ambiguous);
     int has_root (vtx_t root,
                   std::vector<Jobspec::Resource> &resources,
                   scoring_api_t &dfu,
