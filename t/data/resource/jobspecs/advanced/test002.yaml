@@ -45,10 +45,6 @@ tasks:
     slot: gpunode
     count:
       per_slot: 1
-  - command: [ "app2" ]
-    slot: octcorenode
-    count:
-      per_slot: 1
 attributes:
   system:
     duration: 3600
