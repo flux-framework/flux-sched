@@ -326,6 +326,9 @@ class rv1_match_writers_t : public match_writers_t {
                   bool excl_parent) override;
     virtual int emit_tm (int64_t start_tm, int64_t end_tm);
     virtual int emit_attrs (const std::string &k, const std::string &v);
+    int emit_slots (const std::vector<task_slot_t> &slots) override;
+    int finish_slots () override;
+    void reset_slots () override;
 
    protected:
     virtual jgf_match_writers_t &get_jgf ();
@@ -355,6 +358,9 @@ class rv1_nosched_match_writers_t : public match_writers_t {
                   bool exclusive,
                   bool excl_parent) override;
     virtual int emit_tm (int64_t start_tm, int64_t end_tm);
+    int emit_slots (const std::vector<task_slot_t> &slots) override;
+    int finish_slots () override;
+    void reset_slots () override;
 
    private:
     rlite_match_writers_t rlite;

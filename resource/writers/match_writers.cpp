@@ -1222,14 +1222,21 @@ int rv1_match_writers_t::emit_json (json_t **j_o, json_t **aux)
 {
     int rc = 0;
     int saved_errno;
+    bool slots_present = false;
+    int64_t nslots = 0;
     json_t *o = NULL;
     json_t *rlite_o = NULL;
     json_t *rlite_aux_o = nullptr;
     json_t *jgf_o = NULL;
     json_t *attrs_o = NULL;
 
-    if (rlite.empty () || get_jgf ().empty ())
+    if (rlite.empty () || get_jgf ().empty ()) {
+        rlite.reset_slots ();
         goto ret;
+    }
+    // Read before rlite.emit_json () resets the slot state
+    slots_present = rlite.slots_present ();
+    nslots = rlite.nslots ();
     if ((rc = rlite.emit_json (&rlite_o, &rlite_aux_o)) < 0)
         goto ret;
     if ((rc = get_jgf ().emit_json (&jgf_o)) < 0) {
@@ -1287,6 +1294,15 @@ int rv1_match_writers_t::emit_json (json_t **j_o, json_t **aux)
     }
 
     json_decref (rlite_aux_o);
+
+    if (slots_present
+        && json_object_set_new (json_object_get (o, "execution"), "nslots", json_integer (nslots))
+               < 0) {
+        json_decref (o);
+        rc = -1;
+        errno = ENOMEM;
+        goto ret;
+    }
 
     if (!m_attrs.empty ()) {
         if ((rc = attrs_json (&attrs_o)) < 0) {
@@ -1370,6 +1386,21 @@ int rv1_match_writers_t::emit_attrs (const std::string &k, const std::string &v)
     return 0;
 }
 
+int rv1_match_writers_t::emit_slots (const std::vector<task_slot_t> &slots)
+{
+    return rlite.emit_slots (slots);
+}
+
+int rv1_match_writers_t::finish_slots ()
+{
+    return rlite.finish_slots ();
+}
+
+void rv1_match_writers_t::reset_slots ()
+{
+    rlite.reset_slots ();
+}
+
 jgf_match_writers_t &rv1_match_writers_t::get_jgf ()
 {
     return jgf_writer;
@@ -1389,9 +1420,16 @@ int rv1_nosched_match_writers_t::emit_json (json_t **j_o, json_t **aux)
     int rc = 0;
     json_t *rlite_o = NULL;
     json_t *rlite_aux_o = nullptr;
+    bool slots_present = false;
+    int64_t nslots = 0;
 
-    if (rlite.empty ())
+    if (rlite.empty ()) {
+        rlite.reset_slots ();
         goto ret;
+    }
+    // Read before rlite.emit_json () resets the slot state
+    slots_present = rlite.slots_present ();
+    nslots = rlite.nslots ();
     if ((rc = rlite.emit_json (&rlite_o, &rlite_aux_o)) < 0)
         goto ret;
     if (json_object_get (rlite_aux_o, "properties")) {
@@ -1438,6 +1476,18 @@ int rv1_nosched_match_writers_t::emit_json (json_t **j_o, json_t **aux)
 
     json_decref (rlite_aux_o);
 
+    if (slots_present
+        && json_object_set_new (json_object_get (*j_o, "execution"),
+                                "nslots",
+                                json_integer (nslots))
+               < 0) {
+        json_decref (*j_o);
+        *j_o = NULL;
+        rc = -1;
+        errno = ENOMEM;
+        goto ret;
+    }
+
 ret:
     return rc;
 }
@@ -1476,6 +1526,21 @@ int rv1_nosched_match_writers_t::emit_vtx (const std::string &prefix,
                                            bool excl_parent)
 {
     return rlite.emit_vtx (prefix, g, u, needs, agfilter_data, exclusive, excl_parent);
+}
+
+int rv1_nosched_match_writers_t::emit_slots (const std::vector<task_slot_t> &slots)
+{
+    return rlite.emit_slots (slots);
+}
+
+int rv1_nosched_match_writers_t::finish_slots ()
+{
+    return rlite.finish_slots ();
+}
+
+void rv1_nosched_match_writers_t::reset_slots ()
+{
+    rlite.reset_slots ();
 }
 
 int rv1_nosched_match_writers_t::emit_tm (int64_t start_tm, int64_t end_tm)
