@@ -8,3 +8,8 @@ add_executable(match_writers_errno_test errno_test.cpp)
 add_sanitizers(match_writers_errno_test)
 target_link_libraries(match_writers_errno_test PRIVATE resource libtap)
 flux_add_test(NAME match_writers_errno_test COMMAND match_writers_errno_test)
+
+add_executable(match_writers_rfc20_slots_test rfc20_slots_test.cpp)
+add_sanitizers(match_writers_rfc20_slots_test)
+target_link_libraries(match_writers_rfc20_slots_test PRIVATE resource Catch2::Catch2WithMain intern)
+flux_add_test(NAME match_writers_rfc20_slots_test COMMAND match_writers_rfc20_slots_test)
