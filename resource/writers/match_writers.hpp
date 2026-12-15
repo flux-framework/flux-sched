@@ -271,6 +271,13 @@ class rlite_match_writers_t : public match_writers_t {
                   const std::map<std::string, std::string> &agfilter_data,
                   bool exclusive,
                   bool excl_parent) override;
+    int emit_slots (const std::vector<task_slot_t> &slots) override;
+    int finish_slots () override;
+    void reset_slots () override;
+    //! True if the current operation has slot groups to emit
+    bool slots_present () const;
+    //! Total task slots of the current operation (RFC 20 nslots)
+    int64_t nslots () const;
 
    private:
     class rank_host_t {
@@ -283,9 +290,18 @@ class rlite_match_writers_t : public match_writers_t {
     int get_gatherer_children (std::string &children);
     int fill (json_t *rlite_array, json_t *host_array, json_t *props);
     int fill_hosts (std::vector<std::string> &hosts, json_t *host_array);
+    int get_gatherer_slots (int64_t rank, std::string &slots);
 
     std::map<resource_type_t, std::vector<int64_t>> m_reducer;
-    std::map<std::string, std::vector<rank_host_t>> m_gl_gatherer;
+    //! keyed by the (children, slots) signatures of each execution target;
+    //! the slots signature is empty when no slot groups are emitted
+    std::map<std::pair<std::string, std::string>, std::vector<rank_host_t>> m_gl_gatherer;
+    //! RFC 20 slot groups of the current operation by rank
+    bool m_slots_present = false;
+    bool m_slots_error = false;
+    int64_t m_nslots = 0;
+    std::map<int64_t, std::vector<task_slot_t>> m_slots;
+    std::set<int64_t> m_slots_emitted;  //!< ranks whose groups were emitted
     std::map<std::string, std::vector<int64_t>> m_gl_prop_gatherer;
     std::set<resource_type_t> m_gatherer;
 };

@@ -1445,6 +1445,8 @@ int dfu_impl_t::find (std::shared_ptr<match_writers_t> &writers, const std::stri
     }
 
     tick ();
+    // find emits no task slots; drop any left by a failed operation
+    writers->reset_slots ();
 
     if ((rc = dom_find_dfv (writers, criteria, root, p_overridden, jobid, agfilter)) < 0)
         goto done;
