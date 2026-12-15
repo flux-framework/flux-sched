@@ -80,6 +80,7 @@ add_library(resource STATIC
     readers/resource_reader_rv1exec.cpp
     readers/resource_reader_factory.cpp
     writers/match_writers.cpp
+    writers/rfc20_slots.cpp
     evaluators/scoring_api.cpp
     evaluators/edge_eval_api.cpp
     evaluators/expr_eval_api.cpp
