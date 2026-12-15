@@ -381,18 +381,27 @@ std::tuple<dfu_flexible_t::Key, int, int> dfu_flexible_t::select_or_config (
     return or_config[index];
 }
 
+const Resource *dfu_flexible_t::slot_resource_of (vtx_t u, const std::vector<Resource> &resources)
+{
+    // dom_slot () receives every sibling slot and records the label of the
+    // one chosen for each group itself.
+    return nullptr;
+}
+
 int dfu_flexible_t::dom_slot (const jobmeta_t &meta,
                               vtx_t u,
                               const std::vector<Resource> &slots,
                               unsigned int nslots,
                               bool pristine,
                               bool *excl,
-                              scoring_api_t &dfu)
+                              scoring_api_t &dfu,
+                              const Resource *slot_resource)
 {
     int rc;
     bool x_inout = true;
     unsigned int qual_num_slots = 0;
     std::vector<eval_egroup_t> edg_group_vector;
+    std::vector<int> edg_group_slot;  // index into slots for each group
     const subsystem_t &dom = m_match->dom_subsystem ();
     std::unordered_set<edg_t *> edges_used;
     scoring_api_t dfu_slot;
@@ -479,11 +488,15 @@ int dfu_flexible_t::dom_slot (const jobmeta_t &meta,
         edg_group.count = 1;
         edg_group.exclusive = 1;
         edg_group_vector.push_back (edg_group);
+        edg_group_slot.push_back (slot_index);
 
         current_config = or_config[std::get<0> (current_config)];
     }
-    for (const auto &edg_group : edg_group_vector)
-        dfu.add (dom, slot_rt, edg_group);
+    // Register candidates only once every group was built successfully
+    for (size_t k = 0; k < edg_group_vector.size (); ++k) {
+        register_slot_candidate (meta, slots[edg_group_slot[k]], edg_group_vector[k]);
+        dfu.add (dom, slot_rt, edg_group_vector[k]);
+    }
 
 done:
     return (qual_num_slots) ? 0 : -1;

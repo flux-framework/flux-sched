@@ -89,7 +89,11 @@ class dfu_flexible_t : public dfu_impl_t {
                   unsigned int nslots,
                   bool pristine,
                   bool *excl,
-                  scoring_api_t &dfu);
+                  scoring_api_t &dfu,
+                  const Jobspec::Resource *slot_resource) override;
+    const Jobspec::Resource *slot_resource_of (
+        vtx_t u,
+        const std::vector<Jobspec::Resource> &resources) override;
 
     /*! Prime the resource section of the jobspec. Aggregate configured
      *  subtree resources into jobspec's user_data.  For example,

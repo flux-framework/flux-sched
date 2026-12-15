@@ -137,6 +137,40 @@ struct jobmeta_t {
     std::string m_queue = "";
 };
 
+/*! A task slot candidate created by dom_slot () within one matching
+ *  attempt. Its token is the index + 1 into the attempt's candidate
+ *  vector; tokens are only valid together with the attempt epoch
+ *  (traversal sequence number).
+ */
+struct slot_candidate_t {
+    std::string label;         //!< task label (jobspec tasks[].slot)
+    std::vector<edg_t> edges;  //!< expected member edges (slot children)
+    bool supported = true;     //!< shape supported for slot output
+};
+
+/*! Attempt-local registry of task slot candidates.
+ */
+struct slot_capture_t {
+    uint64_t epoch = 0;
+    std::vector<slot_candidate_t> candidates;
+    void reset (uint64_t e)
+    {
+        epoch = e;
+        candidates.clear ();
+    }
+    uint64_t add (slot_candidate_t &&c)
+    {
+        candidates.push_back (std::move (c));
+        return candidates.size ();
+    }
+    const slot_candidate_t *get (uint64_t token) const
+    {
+        if (token == 0 || token > candidates.size ())
+            return nullptr;
+        return &candidates[token - 1];
+    }
+};
+
 /*! implementation class of dfu_traverser_t
  */
 class dfu_impl_t {
@@ -556,7 +590,14 @@ class dfu_impl_t {
                           unsigned int nslots,
                           bool pristine,
                           bool *excl,
-                          scoring_api_t &dfu);
+                          scoring_api_t &dfu,
+                          const Jobspec::Resource *slot_resource);
+    /*! Return the slot jobspec resource matched at u, if the traverser
+     *  matches a single slot resource there; nullptr otherwise.
+     */
+    virtual const Jobspec::Resource *slot_resource_of (
+        vtx_t u,
+        const std::vector<Jobspec::Resource> &resources);
     int dom_exp (const jobmeta_t &meta,
                  vtx_t u,
                  const std::vector<Jobspec::Resource> &resources,
@@ -581,6 +622,12 @@ class dfu_impl_t {
                       subsystem_t aux,
                       const vtx_predicates_override_t &p);
 
+    /*! Register a task slot candidate for an edge group built by
+     *  dom_slot (). Sets egroup.slot_token for task-named slots.
+     */
+    void register_slot_candidate (const jobmeta_t &meta,
+                                  const Jobspec::Resource &slot,
+                                  eval_egroup_t &egroup);
     int has_root (vtx_t root,
                   std::vector<Jobspec::Resource> &resources,
                   scoring_api_t &dfu,
@@ -711,6 +758,7 @@ class dfu_impl_t {
     std::shared_ptr<dfu_match_cb_t> m_match = nullptr;
     expr_eval_api_t m_expr_eval;
     std::string m_err_msg = "";
+    slot_capture_t m_slot_capture;
 };  // the end of class dfu_impl_t
 
 template<class lookup_t>
