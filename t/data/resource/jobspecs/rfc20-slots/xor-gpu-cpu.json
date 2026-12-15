@@ -1,0 +1,30 @@
+{
+  "resources": [
+    {
+      "type": "node", "count": 1,
+      "with": [
+        {
+          "type": "xor_slot", "count": 2, "label": "gpu_opt",
+          "with": [
+            {"type": "core", "count": 2},
+            {"type": "gpu", "count": 1}
+          ]
+        },
+        {
+          "type": "xor_slot", "count": 2, "label": "cpu_opt",
+          "with": [{"type": "core", "count": 2}]
+        }
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "command": ["/bin/echo", "RAN_GPU_OPT"],
+      "slot": "gpu_opt", "count": {"per_slot": 2}
+    },
+    {
+      "command": ["/bin/echo", "RAN_CPU_OPT"],
+      "slot": "cpu_opt", "count": {"per_slot": 1}
+    }
+  ]
+}
