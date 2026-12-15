@@ -30,6 +30,7 @@ extern "C" {
 #include "resource/readers/resource_reader_factory.hpp"
 #include "resource/readers/resource_reader_jgf.hpp"
 #include "resource/traversers/dfu.hpp"
+#include "resource/writers/rfc20_slots.hpp"
 #include "resource/jobinfo/jobinfo.hpp"
 #include "resource/policies/dfu_match_policy_factory.hpp"
 #include "resource_match_opts.hpp"
@@ -1639,8 +1640,20 @@ int run_update (std::shared_ptr<resource_ctx_t> &ctx,
     std::chrono::duration<double> elapsed;
     std::string R_graph_fmt;
     std::string format;
+    replay_slots_t slots;
+    std::string slots_err;
 
     start = std::chrono::system_clock::now ();
+    // Validate RFC 20 slots before any resources are updated
+    if ((rc = replay_slots_parse (std::string (R), slots, slots_err)) < 0) {
+        flux_log (ctx->h,
+                  LOG_ERR,
+                  "%s: %s (id=%jd)",
+                  __FUNCTION__,
+                  slots_err.c_str (),
+                  static_cast<intmax_t> (jobid));
+        goto done;
+    }
     if ((rc = parse_R (ctx, R, R_graph_fmt, at, duration, format)) < 0) {
         flux_log_error (ctx->h, "%s: parsing R", __FUNCTION__);
         goto done;
@@ -1652,9 +1665,24 @@ int run_update (std::shared_ptr<resource_ctx_t> &ctx,
         flux_log_error (ctx->h, "%s: run", __FUNCTION__);
         goto done;
     }
-    if ((rc = ctx->writers->emit (o)) < 0) {
-        flux_log_error (ctx->h, "%s: writers->emit", __FUNCTION__);
-        goto done;
+    {
+        std::stringstream emitted;
+        std::string R_final;
+        if ((rc = ctx->writers->emit (emitted)) < 0) {
+            flux_log_error (ctx->h, "%s: writers->emit", __FUNCTION__);
+            goto cleanup;
+        }
+        // Keep the task placement of the replayed R
+        if ((rc = replay_slots_apply (slots, R, emitted.str (), R_final, slots_err)) < 0) {
+            flux_log (ctx->h,
+                      LOG_ERR,
+                      "%s: %s (id=%jd)",
+                      __FUNCTION__,
+                      slots_err.c_str (),
+                      static_cast<intmax_t> (jobid));
+            goto cleanup;
+        }
+        o << R_final;
     }
     elapsed = std::chrono::system_clock::now () - start;
     overhead = elapsed.count ();
@@ -1666,6 +1694,22 @@ int run_update (std::shared_ptr<resource_ctx_t> &ctx,
 
 done:
     return rc;
+
+cleanup:
+    // The replayed allocation was added to the graph but cannot be
+    // reported: release it so the resources remain usable.
+    {
+        int saved_errno = errno;
+        if (ctx->traverser->remove (jobid) < 0)
+            flux_log (ctx->h,
+                      LOG_ERR,
+                      "%s: cleanup of replayed allocation failed (id=%jd): %s",
+                      __FUNCTION__,
+                      static_cast<intmax_t> (jobid),
+                      ctx->traverser->err_message ().c_str ());
+        errno = saved_errno;
+    }
+    return -1;
 }
 
 int run_remove (std::shared_ptr<resource_ctx_t> &ctx,
