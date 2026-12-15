@@ -60,6 +60,30 @@ int dfu_traverser_t::is_satisfiable (Jobspec::Jobspec &jobspec,
     return rc;
 }
 
+/* Return false and set why if a slot named by a task has a shape that
+ * slot output does not support yet: each task slot must contain only
+ * core and gpu leaves (this also excludes nested task slots).
+ */
+static bool task_slots_supported (const std::vector<Flux::Jobspec::Resource> &resources,
+                                  const detail::jobmeta_t &meta,
+                                  std::string &why)
+{
+    for (const auto &r : resources) {
+        if ((r.type == slot_rt || r.type == xor_slot_rt) && meta.is_task_label (r.label)) {
+            for (const auto &c : r.with) {
+                if ((c.type != core_rt && c.type != gpu_rt) || !c.with.empty ()) {
+                    why = "task slot '" + r.label + "' contains " + c.type.get ()
+                          + "; task slots may only contain core and gpu";
+                    return false;
+                }
+            }
+        }
+        if (!task_slots_supported (r.with, meta, why))
+            return false;
+    }
+    return true;
+}
+
 int dfu_traverser_t::request_feasible (detail::jobmeta_t const &meta,
                                        match_op_t op,
                                        vtx_t root,
@@ -399,6 +423,18 @@ int dfu_traverser_t::run (Jobspec::Jobspec &jobspec,
     if (meta.build (jobspec, detail::jobmeta_t::alloc_type_t::AT_ALLOC, jobid, *at, graph_duration)
         < 0)
         return -1;
+
+    // RFC 20 requires task slot output for more than one task label.
+    // Reject shapes it cannot be produced for before matching.
+    if (meta.slots_required ()) {
+        std::string why;
+        if (!task_slots_supported (jobspec.resources, meta, why)) {
+            traverser->add_err_message ("jobspec has more than one task slot label: " + why
+                                        + ".\n");
+            errno = ENOTSUP;
+            return -1;
+        }
+    }
 
     // If matching without allocation, set alloc_type to prevent allocation in update
     if (op == match_op_t::MATCH_WITHOUT_ALLOCATING

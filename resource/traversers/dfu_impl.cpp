@@ -1263,6 +1263,11 @@ void dfu_impl_t::clear_err_message ()
     m_err_msg = "";
 }
 
+void dfu_impl_t::add_err_message (const std::string &msg)
+{
+    m_err_msg += msg;
+}
+
 void dfu_impl_t::reset_color ()
 {
     m_color.reset ();
