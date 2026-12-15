@@ -17,6 +17,7 @@ extern "C" {
 
 #include <sys/time.h>
 #include "command.hpp"
+#include "resource/writers/rfc20_slots.hpp"
 #include <readers/resource_reader_factory.hpp>
 
 namespace Flux {
@@ -370,10 +371,18 @@ static int update_run (std::shared_ptr<detail::resource_query_t> &ctx,
     std::stringstream o;
     struct timeval st, et;
     std::shared_ptr<resource_reader_base_t> rd;
+    replay_slots_t slots;
+    std::string slots_err;
 
     if ((rd = create_resource_reader (reader)) == nullptr) {
         std::cerr << "ERROR: can't create '" << reader << "' reader " << std::endl;
         return -1;
+    }
+    // An RFC 20 R keeps its task slots; validate them before updating
+    if (reader == "rv1exec" && replay_slots_parse (str, slots, slots_err) < 0) {
+        std::cerr << "ERROR: " << slots_err << std::endl;
+        print_schedule_info (ctx, out, id, fn, false, true, at, true, 0.0f);
+        return 0;
     }
 
     gettimeofday (&st, NULL);
@@ -389,7 +398,19 @@ static int update_run (std::shared_ptr<detail::resource_query_t> &ctx,
     }
 
     ctx->writers->emit (o);
-    out << o.str ();
+    if (rc == 0) {
+        std::string R_final;
+        if (replay_slots_apply (slots, str, o.str (), R_final, slots_err) < 0) {
+            std::cerr << "ERROR: " << slots_err << std::endl;
+            if (ctx->traverser->remove (id) < 0)
+                std::cerr << "ERROR: cleanup of replayed allocation failed" << std::endl;
+            rc = -1;
+        } else {
+            out << R_final;
+        }
+    } else {
+        out << o.str ();
+    }
     gettimeofday (&et, NULL);
 
     elapse = get_elapse_time (st, et);
