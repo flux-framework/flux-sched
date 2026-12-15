@@ -15,6 +15,8 @@
 #include <cstdint>
 #include <cmath>
 #include <memory>
+#include <set>
+#include <vector>
 #include "resource/libjobspec/jobspec.hpp"
 #include "resource/config/system_defaults.hpp"
 #include "resource/schema/resource_data.hpp"
@@ -49,6 +51,9 @@ struct jobmeta_t {
     int64_t now = -1;
     int64_t duration = SYSTEM_DEFAULT_DURATION;  // will need config ultimately
     std::shared_ptr<Jobspec::Constraint> constraint;
+    //! Distinct task slot labels (jobspec tasks[].slot); read-only while
+    //! matching. Slots whose label is not here are structural.
+    std::set<std::string> task_labels;
 
     bool is_queue_set () const
     {
@@ -104,7 +109,27 @@ struct jobmeta_t {
             m_queue_set = true;
         }
         constraint = jobspec.attributes.system.constraint;
+        task_labels.clear ();
+        for (const auto &task : jobspec.tasks) {
+            if (!task.slot.empty ())
+                task_labels.insert (task.slot);
+        }
         return 0;
+    }
+
+    /*! True if a slot with label is named by a jobspec task.
+     */
+    bool is_task_label (const std::string &label) const
+    {
+        return task_labels.find (label) != task_labels.end ();
+    }
+
+    /*! RFC 20: the scheduler MUST emit slots if the jobspec has more than
+     *  one task slot label. Only this case emits slots for now.
+     */
+    bool slots_required () const
+    {
+        return task_labels.size () > 1;
     }
 
    protected:
