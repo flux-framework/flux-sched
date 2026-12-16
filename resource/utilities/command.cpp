@@ -378,8 +378,9 @@ static int update_run (std::shared_ptr<detail::resource_query_t> &ctx,
         std::cerr << "ERROR: can't create '" << reader << "' reader " << std::endl;
         return -1;
     }
-    // An RFC 20 R keeps its task slots; validate them before updating
-    if (reader == "rv1exec" && replay_slots_parse (str, slots, slots_err) < 0) {
+    // An RFC 20 R keeps its task slots and nslots; validate them before
+    // updating. Input that is not an R (e.g. bare JGF) has neither.
+    if (replay_slots_parse (str, slots, slots_err) < 0) {
         std::cerr << "ERROR: " << slots_err << std::endl;
         print_schedule_info (ctx, out, id, fn, false, true, at, true, 0.0f);
         return 0;

@@ -94,6 +94,20 @@ test_expect_success 'a single task label emits no slots' '
 	jq -e ".execution | has(\"nslots\") | not" one.R &&
 	jq -e ".execution.R_lite[0] | has(\"slots\") | not" one.R
 '
+test_expect_success 'a single task label with xor alternatives emits nslots' '
+	rq rv1_nosched flexible \
+	    "match allocate ${jobspecs}/xor-one-label.yaml" >xor1.R &&
+	jq -e ".execution.nslots == 2" xor1.R &&
+	jq -e ".execution.R_lite[0] | has(\"slots\") | not" xor1.R
+'
+test_expect_success 'update keeps the nslots of R without slots' '
+	rq rv1_nosched flexible \
+	    "match allocate ${jobspecs}/single-label.yaml" >one-orig.R &&
+	jq -e ".execution.nslots == 2" one-orig.R &&
+	rq rv1_nosched flexible "update allocate rv1exec one-orig.R 7 0 3600" \
+	    >one-replay.R &&
+	jq -e ".execution.nslots == 2" one-replay.R
+'
 test_expect_success 'a task slot containing a socket is rejected' '
 	rq rv1_nosched flexible "match allocate ${jobspecs}/unsupported-socket.yaml" \
 	    "match allocate ${jobspecs}/xor.yaml" >u.R &&

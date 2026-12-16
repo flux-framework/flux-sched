@@ -855,12 +855,18 @@ int dfu_impl_t::collect_slot_members (
     int64_t rank,
     std::set<vtx_t> &visited,
     std::map<uint64_t, std::vector<std::pair<edg_t, int64_t>>> &members,
-    bool &ambiguous)
+    bool &ambiguous,
+    bool mod_trav)
 {
     subsystem_t dom = m_match->dom_subsystem ();
     f_out_edg_iterator_t ei, ei_end;
     if (!visited.insert (u).second)
         return 0;
+    // Walk the allocation as upd_dfv () does: below a vertex of an
+    // exclusive type (e.g. node_exclusive policies), the match stamps only
+    // part of the subtree, so follow every edge there. Slot membership is
+    // still scoped by the current epoch.
+    bool mod = modify_traversal (u, mod_trav);
     // The execution target of a vertex is the rank of its nearest
     // node-like ancestor (the R_lite writer's gatherer types).
     const auto &type = (*m_graph)[u].type;
@@ -870,14 +876,15 @@ int dfu_impl_t::collect_slot_members (
         if (!in_subsystem (*ei, dom))
             continue;
         const auto &idata = (*m_graph)[*ei].idata;
-        if (idata.get_sequence_number () != m_sequence_number)
+        if (stop_explore_best (*ei, mod))
             continue;
         if (idata.slot_member_ambiguous (m_sequence_number))
             ambiguous = true;
         uint64_t token = idata.get_slot_token (m_sequence_number);
         if (token != 0)
             members[token].push_back ({*ei, rank});
-        if (collect_slot_members (target (*ei, *m_graph), rank, visited, members, ambiguous) < 0)
+        if (collect_slot_members (target (*ei, *m_graph), rank, visited, members, ambiguous, mod)
+            < 0)
             return -1;
     }
     return 0;
@@ -886,7 +893,8 @@ int dfu_impl_t::collect_slot_members (
 int dfu_impl_t::collect_slots (vtx_t root,
                                const jobmeta_t &meta,
                                std::vector<task_slot_t> &slots,
-                               bool &present)
+                               bool &present,
+                               int64_t &nslots)
 {
     std::set<vtx_t> visited;
     std::map<uint64_t, std::vector<std::pair<edg_t, int64_t>>> members;
@@ -897,11 +905,20 @@ int dfu_impl_t::collect_slots (vtx_t root,
 
     slots.clear ();
     present = false;
-    // Single-label jobspecs keep their existing R: slots are optional
-    // there (RFC 20) and the job shell would restrict tasks to the slot
-    // resources, e.g. for exclusive allocations.
-    if (!required)
+    nslots = 0;
+    // Single-label jobspecs get only nslots: slots are optional there
+    // (RFC 20), and the job shell would restrict tasks to the slot
+    // resources, e.g. for exclusive allocations. Any slot shape counts.
+    if (!required) {
+        if (m_slot_capture.epoch != m_sequence_number)
+            return 0;
+        if (collect_slot_members (root, -1, visited, members, ambiguous) < 0) {
+            errno = ENOMEM;
+            return -1;
+        }
+        nslots = static_cast<int64_t> (members.size ());
         return 0;
+    }
     if (m_slot_capture.epoch != m_sequence_number) {
         why = "task slot state does not belong to this match";
         goto error;
@@ -982,6 +999,7 @@ int dfu_impl_t::collect_slots (vtx_t root,
         return a.ids.at (core_rt).front () < b.ids.at (core_rt).front ();
     });
     present = true;
+    nslots = static_cast<int64_t> (slots.size ());
     return 0;
 
 error:
@@ -1013,14 +1031,21 @@ int dfu_impl_t::update (vtx_t root, std::shared_ptr<match_writers_t> &writers, j
     unsigned int needs = m_graph_db->metadata.v_rt_edges[dom].get_needs ();
     std::vector<task_slot_t> slots;
     bool slots_present = false;
+    int64_t nslots = 0;
 
     // Validate task slots before planners are mutated
     writers->reset_slots ();
-    if (collect_slots (root, jobmeta, slots, slots_present) < 0)
+    if (collect_slots (root, jobmeta, slots, slots_present, nslots) < 0)
         return -1;
     if (slots_present && writers->emit_slots (slots) < 0) {
         m_err_msg += __FUNCTION__;
         m_err_msg += ": emit_slots returned -1.\n";
+        writers->reset_slots ();
+        return -1;
+    }
+    if (writers->emit_nslots (nslots) < 0) {
+        m_err_msg += __FUNCTION__;
+        m_err_msg += ": emit_nslots returned -1.\n";
         writers->reset_slots ();
         return -1;
     }
@@ -1080,6 +1105,9 @@ int dfu_impl_t::update (vtx_t root,
     subsystem_t dom = m_match->dom_subsystem ();
     bool rsv = (jobmeta.alloc_type == jobmeta_t::alloc_type_t::AT_ALLOC_ORELSE_RESERVE);
 
+    // Replay does not produce task slots: callers restore them from the
+    // input R. Drop any left by a failed operation.
+    writers->reset_slots ();
     tick ();
     if ((rc = reader->update (m_graph_db->resource_graph,
                               m_graph_db->metadata,

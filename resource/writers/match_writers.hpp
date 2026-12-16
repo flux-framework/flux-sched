@@ -99,9 +99,17 @@ class match_writers_t {
     {
         return 0;
     }
-    //! Discard any slot groups supplied for the current operation
+    //! Discard any slot groups and nslots supplied for the current operation
     virtual void reset_slots ()
     {
+    }
+    /*! Supply the number of task slots of the allocation being emitted
+     *  (RFC 20 nslots), before its vertices are emitted. 0 means none.
+     *  Writers without execution metadata ignore it.
+     */
+    virtual int emit_nslots (int64_t nslots)
+    {
+        return 0;
     }
     int compress_ids (std::stringstream &o, const std::vector<int64_t> &ids);
     int compress_hosts (const std::vector<std::string> &hosts,
@@ -329,6 +337,7 @@ class rv1_match_writers_t : public match_writers_t {
     int emit_slots (const std::vector<task_slot_t> &slots) override;
     int finish_slots () override;
     void reset_slots () override;
+    int emit_nslots (int64_t nslots) override;
 
    protected:
     virtual jgf_match_writers_t &get_jgf ();
@@ -339,6 +348,7 @@ class rv1_match_writers_t : public match_writers_t {
     rlite_match_writers_t rlite;
     int64_t m_starttime = 0;
     int64_t m_expiration = 0;
+    int64_t m_nslots = 0;
     std::map<std::string, std::string> m_attrs;
     jgf_match_writers_t jgf_writer;
 };
@@ -361,11 +371,13 @@ class rv1_nosched_match_writers_t : public match_writers_t {
     int emit_slots (const std::vector<task_slot_t> &slots) override;
     int finish_slots () override;
     void reset_slots () override;
+    int emit_nslots (int64_t nslots) override;
 
    private:
     rlite_match_writers_t rlite;
     int64_t m_starttime = 0;
     int64_t m_expiration = 0;
+    int64_t m_nslots = 0;
 };
 
 /*! R Version 1 with JGF shorthand writer

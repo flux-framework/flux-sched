@@ -1218,6 +1218,24 @@ ret:
     return rc;
 }
 
+/* Return the nslots to write. With slot groups, it is the sum of their
+ * counts, and a count supplied by emit_nslots () must agree with it.
+ * Without groups, it is the supplied count. 0 means none.
+ */
+static int writer_nslots (bool slots_present, int64_t group_nslots, int64_t nslots, int64_t &out)
+{
+    if (slots_present) {
+        if (nslots != 0 && nslots != group_nslots) {
+            errno = EPROTO;
+            return -1;
+        }
+        out = group_nslots;
+        return 0;
+    }
+    out = nslots;
+    return 0;
+}
+
 int rv1_match_writers_t::emit_json (json_t **j_o, json_t **aux)
 {
     int rc = 0;
@@ -1231,12 +1249,16 @@ int rv1_match_writers_t::emit_json (json_t **j_o, json_t **aux)
     json_t *attrs_o = NULL;
 
     if (rlite.empty () || get_jgf ().empty ()) {
-        rlite.reset_slots ();
+        reset_slots ();
         goto ret;
     }
     // Read before rlite.emit_json () resets the slot state
     slots_present = rlite.slots_present ();
-    nslots = rlite.nslots ();
+    if ((rc = writer_nslots (slots_present, rlite.nslots (), m_nslots, nslots)) < 0) {
+        reset_slots ();
+        goto ret;
+    }
+    m_nslots = 0;
     if ((rc = rlite.emit_json (&rlite_o, &rlite_aux_o)) < 0)
         goto ret;
     if ((rc = get_jgf ().emit_json (&jgf_o)) < 0) {
@@ -1295,7 +1317,7 @@ int rv1_match_writers_t::emit_json (json_t **j_o, json_t **aux)
 
     json_decref (rlite_aux_o);
 
-    if (slots_present
+    if (nslots > 0
         && json_object_set_new (json_object_get (o, "execution"), "nslots", json_integer (nslots))
                < 0) {
         json_decref (o);
@@ -1399,6 +1421,17 @@ int rv1_match_writers_t::finish_slots ()
 void rv1_match_writers_t::reset_slots ()
 {
     rlite.reset_slots ();
+    m_nslots = 0;
+}
+
+int rv1_match_writers_t::emit_nslots (int64_t nslots)
+{
+    if (nslots < 0 || nslots > INT_MAX) {
+        errno = EINVAL;
+        return -1;
+    }
+    m_nslots = nslots;
+    return 0;
 }
 
 jgf_match_writers_t &rv1_match_writers_t::get_jgf ()
@@ -1424,12 +1457,16 @@ int rv1_nosched_match_writers_t::emit_json (json_t **j_o, json_t **aux)
     int64_t nslots = 0;
 
     if (rlite.empty ()) {
-        rlite.reset_slots ();
+        reset_slots ();
         goto ret;
     }
     // Read before rlite.emit_json () resets the slot state
     slots_present = rlite.slots_present ();
-    nslots = rlite.nslots ();
+    if ((rc = writer_nslots (slots_present, rlite.nslots (), m_nslots, nslots)) < 0) {
+        reset_slots ();
+        goto ret;
+    }
+    m_nslots = 0;
     if ((rc = rlite.emit_json (&rlite_o, &rlite_aux_o)) < 0)
         goto ret;
     if (json_object_get (rlite_aux_o, "properties")) {
@@ -1476,7 +1513,7 @@ int rv1_nosched_match_writers_t::emit_json (json_t **j_o, json_t **aux)
 
     json_decref (rlite_aux_o);
 
-    if (slots_present
+    if (nslots > 0
         && json_object_set_new (json_object_get (*j_o, "execution"),
                                 "nslots",
                                 json_integer (nslots))
@@ -1541,6 +1578,17 @@ int rv1_nosched_match_writers_t::finish_slots ()
 void rv1_nosched_match_writers_t::reset_slots ()
 {
     rlite.reset_slots ();
+    m_nslots = 0;
+}
+
+int rv1_nosched_match_writers_t::emit_nslots (int64_t nslots)
+{
+    if (nslots < 0 || nslots > INT_MAX) {
+        errno = EINVAL;
+        return -1;
+    }
+    m_nslots = nslots;
+    return 0;
 }
 
 int rv1_nosched_match_writers_t::emit_tm (int64_t start_tm, int64_t end_tm)
