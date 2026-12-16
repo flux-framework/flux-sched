@@ -84,6 +84,26 @@ static bool task_slots_supported (const std::vector<Flux::Jobspec::Resource> &re
     return true;
 }
 
+/* Return false and set why if resources, at any level, contain more than
+ * one slot in the same with list.
+ */
+static bool has_no_sibling_slots (const std::vector<Flux::Jobspec::Resource> &resources,
+                                  std::string &why)
+{
+    int nslots = 0;
+    for (const auto &r : resources) {
+        if (r.type == slot_rt)
+            nslots++;
+        if (!has_no_sibling_slots (r.with, why))
+            return false;
+    }
+    if (nslots > 1) {
+        why = "sibling slots, which only the flexible traverser supports";
+        return false;
+    }
+    return true;
+}
+
 int dfu_traverser_t::request_feasible (detail::jobmeta_t const &meta,
                                        match_op_t op,
                                        vtx_t root,
@@ -423,6 +443,17 @@ int dfu_traverser_t::run (Jobspec::Jobspec &jobspec,
     if (meta.build (jobspec, detail::jobmeta_t::alloc_type_t::AT_ALLOC, jobid, *at, graph_duration)
         < 0)
         return -1;
+
+    // Sibling slots need a traverser that can choose between them. The
+    // simple traverser would silently use only the last one.
+    if (!traverser->sibling_slots_supported ()) {
+        std::string why;
+        if (!has_no_sibling_slots (jobspec.resources, why)) {
+            traverser->add_err_message ("jobspec has " + why + ".\n");
+            errno = ENOTSUP;
+            return -1;
+        }
+    }
 
     // RFC 20 requires task slot output for more than one task label.
     // Reject shapes it cannot be produced for before matching.

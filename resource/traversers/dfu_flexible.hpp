@@ -94,6 +94,7 @@ class dfu_flexible_t : public dfu_impl_t {
     const Jobspec::Resource *slot_resource_of (
         vtx_t u,
         const std::vector<Jobspec::Resource> &resources) override;
+    bool sibling_slots_supported () const override;
 
     /*! Prime the resource section of the jobspec. Aggregate configured
      *  subtree resources into jobspec's user_data.  For example,

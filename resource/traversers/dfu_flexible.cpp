@@ -381,6 +381,11 @@ std::tuple<dfu_flexible_t::Key, int, int> dfu_flexible_t::select_or_config (
     return or_config[index];
 }
 
+bool dfu_flexible_t::sibling_slots_supported () const
+{
+    return true;
+}
+
 const Resource *dfu_flexible_t::slot_resource_of (vtx_t u, const std::vector<Resource> &resources)
 {
     // dom_slot () receives every sibling slot and records the label of the

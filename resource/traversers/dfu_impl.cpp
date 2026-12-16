@@ -1263,6 +1263,11 @@ void dfu_impl_t::clear_err_message ()
     m_err_msg = "";
 }
 
+bool dfu_impl_t::sibling_slots_supported () const
+{
+    return false;
+}
+
 void dfu_impl_t::add_err_message (const std::string &msg)
 {
     m_err_msg += msg;

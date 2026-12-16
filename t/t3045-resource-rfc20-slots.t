@@ -123,6 +123,22 @@ test_expect_success 'no nslots when a rank of R holds no task slot' '
 	jq -e ".execution.R_lite | length == 2" rabbit.R &&
 	jq -e ".execution | has(\"nslots\") | not" rabbit.R
 '
+test_expect_success 'simple traverser rejects sibling slots' '
+	test_must_fail rq rv1_nosched simple \
+	    "match allocate ${jobspecs}/or-siblings.yaml" &&
+	grep "sibling slots, which only the flexible traverser supports" rq.err &&
+	test_must_fail rq rv1_nosched simple \
+	    "match allocate ${jobspecs}/or-siblings-one-label.yaml" &&
+	grep "sibling slots, which only the flexible traverser supports" rq.err
+'
+test_expect_success 'flexible traverser accepts sibling slots' '
+	rq rv1_nosched flexible \
+	    "match allocate ${jobspecs}/or-siblings.yaml" >sib.R &&
+	jq -e ".execution.nslots == 2" sib.R &&
+	rq rv1_nosched flexible \
+	    "match allocate ${jobspecs}/or-siblings-one-label.yaml" >sib1.R &&
+	jq -e ".execution.nslots == 2" sib1.R
+'
 test_expect_success 'a task slot containing a socket is rejected' '
 	rq rv1_nosched flexible "match allocate ${jobspecs}/unsupported-socket.yaml" \
 	    "match allocate ${jobspecs}/xor.yaml" >u.R &&
