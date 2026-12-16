@@ -90,9 +90,9 @@ test_expect_success 'a structural resource prefix is not a task slot' '
 	jq -e ".execution.nslots == 2" sock.R &&
 	jq -e "[.execution.R_lite[0].slots[].label] == [\"cpu_opt\",\"cpu_opt\"]" sock.R
 '
-test_expect_success 'a single task label emits no slots' '
+test_expect_success 'a single task label emits nslots but no slots' '
 	rq rv1_nosched flexible "match allocate ${jobspecs}/single-label.yaml" >one.R &&
-	jq -e ".execution | has(\"nslots\") | not" one.R &&
+	jq -e ".execution.nslots == 2" one.R &&
 	jq -e ".execution.R_lite[0] | has(\"slots\") | not" one.R
 '
 test_expect_success 'a single task label with xor alternatives emits nslots' '

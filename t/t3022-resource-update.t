@@ -359,7 +359,9 @@ split -l 1 --additional-suffix=".json" - cmds011_ &&
         quit
 EOF
     ${query} -L ${grugs} -S CA -P high -F rv1 -t 011.R.out2 < upd_cmds011 &&
-    test_cmp 011.R.out2 011.R.out
+    # the replay input is bare JGF, which has no nslots to keep
+    sed "s/, \"nslots\": [0-9]*//" 011.R.out > 011.R.out.nonslots &&
+    test_cmp 011.R.out2 011.R.out.nonslots
 '
 
 test012_desc="match-allocate/update-allocate result in same output for rv1exec"

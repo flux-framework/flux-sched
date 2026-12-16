@@ -173,13 +173,13 @@ test_expect_success SHELL_SLOTS 'cpu-affinity binds tasks to their slot cores' '
 	test_cmp aff.expected.sorted aff.cpus
 '
 
-test_expect_success 'a single task label emits no slots' '
+test_expect_success 'a single task label emits nslots but no slots' '
 	load_fluxion R.gpu rv1_nosched &&
 	id=$(flux submit -n1 -c2 true) &&
 	flux job wait-event $id clean &&
 	flux job info $id R >single.R &&
 	jq -e ".execution.R_lite[0] | has(\"slots\") | not" single.R &&
-	jq -e ".execution | has(\"nslots\") | not" single.R
+	jq -e ".execution.nslots == 1" single.R
 '
 
 test_expect_success 'task slots containing sockets are rejected' '

@@ -15,7 +15,7 @@ jgf="${SHARNESS_TEST_SRCDIR}/data/resource/jgfs/tiny.json"
 query="../../resource/utilities/resource-query"
 
 remove_times() {
-    cat ${1} | jq 'del (.execution.starttime) | del (.execution.expiration)'
+    cat ${1} | jq 'del (.execution.starttime) | del (.execution.expiration) | del (.execution.nslots)'
 }
 
 
