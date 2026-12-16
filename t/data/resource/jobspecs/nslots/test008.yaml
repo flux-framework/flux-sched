@@ -1,7 +1,7 @@
 version: 9999
 resources:
   - type: slot
-    count: 1
+    count: 2
     label: default
     with:
       - type: node
