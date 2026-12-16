@@ -30,7 +30,7 @@ run_nslots_test () {
 
     test_expect_success "${writer}: ${description}" "
         sed 's~@TEST_SRCDIR@~${SHARNESS_TEST_SRCDIR}~g' ${cmd_file} > ${generated_cmds} &&
-        ${query} -L ${jgf} -f jgf -F ${writer} -s -S CA -P ${policy} ${traverser:+-T "${traverser}"} -t ${output_file} < ${generated_cmds} &&
+        ${query} -L ${jgf} -f jgf -F ${writer} -S CA -P ${policy} ${traverser:+-T "${traverser}"} -t ${output_file} < ${generated_cmds} &&
         test_cmp ${output_file} ${expected_file}
     "
 }
@@ -97,7 +97,7 @@ run_nslots_test 13 \
     rv1_nosched 29 first ""
 
 test_expect_success 'load fluxion writers with nslots enabled' '
-    load_resource emit-nslots=1 &&
+    load_resource &&
     load_qmanager_sync
 '
 
@@ -109,7 +109,7 @@ test_expect_success 'nslots emission survives resource module reload' '
     flux job wait-event -qt 30 $(cat running.id) start &&
     remove_qmanager &&
     remove_resource &&
-    load_resource emit-nslots=1 &&
+    load_resource &&
     load_qmanager_sync &&
     flux submit -n2 true > after.id &&
     flux job wait-event -qt 30 $(cat after.id) clean &&
