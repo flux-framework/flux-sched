@@ -911,6 +911,7 @@ int dfu_impl_t::collect_slots (vtx_t root,
     std::map<std::pair<int64_t, resource_type_t>, std::set<int64_t>> used;
     bool ambiguous = false;
     bool required = meta.slots_required ();
+    std::set<int64_t> alloc_ranks;
     const char *why = nullptr;
 
     slots.clear ();
@@ -971,7 +972,7 @@ int dfu_impl_t::collect_slots (vtx_t root,
         why = "task slot state does not belong to this match";
         goto error;
     }
-    if (collect_slot_members (root, -1, visited, members, ambiguous) < 0) {
+    if (collect_slot_members (root, -1, visited, members, ambiguous, &alloc_ranks) < 0) {
         why = "failed to collect task slot members";
         goto error;
     }
@@ -1039,6 +1040,23 @@ int dfu_impl_t::collect_slots (vtx_t root,
         errno = ENOMEM;
         slots.clear ();
         return -1;
+    }
+    // TEMPORARY (flux-framework/flux-core#7523): RFC 20 allows slots: []
+    // for a rank with no task slot, but the job shell needs a task on
+    // every rank. Fail rather than allocate a rank where no task can run.
+    {
+        std::set<int64_t> slot_ranks;
+        for (const auto &ts : slots)
+            slot_ranks.insert (ts.rank);
+        alloc_ranks.erase (-1);
+        for (auto r : alloc_ranks) {
+            if (slot_ranks.find (r) == slot_ranks.end ()) {
+                why =
+                    "a rank of the allocation holds no task slot, which the job shell does "
+                    "not support yet";
+                goto error;
+            }
+        }
     }
     // Deterministic order: by rank, then lowest core
     std::sort (slots.begin (), slots.end (), [] (const task_slot_t &a, const task_slot_t &b) {

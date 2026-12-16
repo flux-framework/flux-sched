@@ -155,6 +155,31 @@ test_expect_success 'sibling slots with equal count ranges are accepted' '
 	    "match allocate ${jobspecs}/or-counts-range-equal.yaml" >range.R &&
 	jq -e ".execution.nslots == 4" range.R
 '
+# TEMPORARY (flux-framework/flux-core#7523): RFC 20 allows slots: [] for a
+# rank with no task slot, but the job shell needs a task on every rank.
+test_expect_success 'an alternative that no task names is rejected' '
+	test_must_fail rq rv1_nosched flexible \
+	    "match allocate ${jobspecs}/or-unnamed-alternative.yaml" &&
+	grep "slot alternatives must all be named by jobspec tasks" rq.err &&
+	test_must_fail rq rv1_nosched flexible \
+	    "match allocate ${jobspecs}/xor-unnamed-alternative.yaml" &&
+	grep "slot alternatives must all be named by jobspec tasks" rq.err
+'
+test_expect_success 'one task label with an unnamed alternative is allowed' '
+	rq rv1_nosched flexible \
+	    "match allocate ${jobspecs}/xor-one-label.yaml" >unnamed1.R &&
+	jq -e ".execution.R_lite[0] | has(\"slots\") | not" unnamed1.R
+'
+test_expect_success 'a rank without a task slot fails the match' '
+	cat >cmds.rabbit2 <<-EOF &&
+	match allocate ${jobspecs}/rabbit-two-labels.json
+	quit
+	EOF
+	${query} -L ${rabbit_jgf} -f jgf -S CA -P high -T flexible \
+	    -F rv1_nosched <cmds.rabbit2 >rabbit2.out 2>rabbit2.err &&
+	test_must_fail grep "^{" rabbit2.out &&
+	grep "a rank of the allocation holds no task slot" rabbit2.err
+'
 test_expect_success 'a task slot containing a socket is rejected' '
 	rq rv1_nosched flexible "match allocate ${jobspecs}/unsupported-socket.yaml" \
 	    "match allocate ${jobspecs}/xor.yaml" >u.R &&

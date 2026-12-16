@@ -149,6 +149,36 @@ static bool sibling_slot_counts_equal (const std::vector<Flux::Jobspec::Resource
     return true;
 }
 
+/* Return false and set why if a set of sibling slot alternatives, at any
+ * level, has some members named by a jobspec task and some not. A chosen
+ * alternative that no task names would give its resources no task.
+ */
+static bool slot_alternatives_named (const std::vector<Flux::Jobspec::Resource> &resources,
+                                     const detail::jobmeta_t &meta,
+                                     std::string &why)
+{
+    const Flux::Jobspec::Resource *named = nullptr;
+    const Flux::Jobspec::Resource *unnamed = nullptr;
+    int nalts = 0;
+    for (const auto &r : resources) {
+        if (r.type == slot_rt || r.type == xor_slot_rt) {
+            nalts++;
+            if (meta.is_task_label (r.label))
+                named = &r;
+            else if (!unnamed)
+                unnamed = &r;
+        }
+        if (!slot_alternatives_named (r.with, meta, why))
+            return false;
+    }
+    if (nalts > 1 && named && unnamed) {
+        why = "slot alternatives must all be named by jobspec tasks: '" + named->label
+              + "' is, but '" + unnamed->label + "' is not";
+        return false;
+    }
+    return true;
+}
+
 int dfu_traverser_t::request_feasible (detail::jobmeta_t const &meta,
                                        match_op_t op,
                                        vtx_t root,
@@ -515,6 +545,15 @@ int dfu_traverser_t::run (Jobspec::Jobspec &jobspec,
     // Reject shapes it cannot be produced for before matching.
     if (meta.slots_required ()) {
         std::string why;
+        // TEMPORARY (flux-framework/flux-core#7523): RFC 20 allows a rank
+        // with no task slot (slots: []), but the job shell needs a task on
+        // every rank, so an alternative that no task names cannot be run.
+        if (!slot_alternatives_named (jobspec.resources, meta, why)) {
+            traverser->add_err_message ("jobspec has more than one task slot label: " + why
+                                        + ".\n");
+            errno = ENOTSUP;
+            return -1;
+        }
         if (!task_slots_supported (jobspec.resources, meta, why)) {
             traverser->add_err_message ("jobspec has more than one task slot label: " + why
                                         + ".\n");

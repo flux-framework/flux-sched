@@ -1,0 +1,41 @@
+version: 9999
+resources:
+- type: node
+  count: 2
+  with:
+  - type: xor_slot
+    count: 1
+    label: cpu_opt
+    with:
+    - type: core
+      count: 2
+  - type: xor_slot
+    count: 1
+    label: gpu_opt
+    with:
+    - type: core
+      count: 2
+    - type: gpu
+      count: 1
+  - type: xor_slot
+    count: 1
+    label: third
+    with:
+    - type: core
+      count: 1
+    - type: gpu
+      count: 4
+tasks:
+- command:
+  - g
+  slot: gpu_opt
+  count:
+    per_slot: 1
+- command:
+  - t
+  slot: third
+  count:
+    per_slot: 1
+attributes:
+  system:
+    duration: 3600
