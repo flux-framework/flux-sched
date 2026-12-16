@@ -13,6 +13,7 @@ them.
 jobspecs="${SHARNESS_TEST_SRCDIR}/data/resource/jobspecs/rfc20-slots"
 rv1exec="${SHARNESS_TEST_SRCDIR}/data/resource/rv1exec/tiny_rv1exec.json"
 jgf="${SHARNESS_TEST_SRCDIR}/data/resource/jgfs/tiny.json"
+rabbit_jgf="${SHARNESS_TEST_SRCDIR}/data/resource/jgfs/rabbit.json"
 query="../../resource/utilities/resource-query"
 
 # Usage: rq FORMAT TRAVERSER CMDS... (one command per argument)
@@ -107,6 +108,20 @@ test_expect_success 'update keeps the nslots of R without slots' '
 	rq rv1_nosched flexible "update allocate rv1exec one-orig.R 7 0 3600" \
 	    >one-replay.R &&
 	jq -e ".execution.nslots == 2" one-replay.R
+'
+# TEMPORARY (flux-framework/flux-core#7523): the job shell needs a task
+# on every rank, so nslots is omitted when a rank holds no task slot,
+# e.g. the storage node here. Expect nslots == 1 once that is fixed.
+test_expect_success 'no nslots when a rank of R holds no task slot' '
+	cat >cmds.rabbit <<-EOF &&
+	match allocate ${jobspecs}/rabbit-exclusive.yaml
+	quit
+	EOF
+	${query} -L ${rabbit_jgf} -f jgf -S CA -P high -F rv1_nosched \
+	    <cmds.rabbit >rabbit.out &&
+	grep "^{" rabbit.out >rabbit.R &&
+	jq -e ".execution.R_lite | length == 2" rabbit.R &&
+	jq -e ".execution | has(\"nslots\") | not" rabbit.R
 '
 test_expect_success 'a task slot containing a socket is rejected' '
 	rq rv1_nosched flexible "match allocate ${jobspecs}/unsupported-socket.yaml" \

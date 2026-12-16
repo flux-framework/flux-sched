@@ -856,6 +856,7 @@ int dfu_impl_t::collect_slot_members (
     std::set<vtx_t> &visited,
     std::map<uint64_t, std::vector<std::pair<edg_t, int64_t>>> &members,
     bool &ambiguous,
+    std::set<int64_t> *ranks,
     bool mod_trav)
 {
     subsystem_t dom = m_match->dom_subsystem ();
@@ -870,8 +871,11 @@ int dfu_impl_t::collect_slot_members (
     // The execution target of a vertex is the rank of its nearest
     // node-like ancestor (the R_lite writer's gatherer types).
     const auto &type = (*m_graph)[u].type;
-    if (type == node_rt || type == storage_node_rt)
+    if (type == node_rt || type == storage_node_rt) {
         rank = (*m_graph)[u].rank;
+        if (ranks)
+            ranks->insert (rank);
+    }
     for (tie (ei, ei_end) = out_edges (u, *m_graph); ei != ei_end; ++ei) {
         if (!in_subsystem (*ei, dom))
             continue;
@@ -883,7 +887,13 @@ int dfu_impl_t::collect_slot_members (
         uint64_t token = idata.get_slot_token (m_sequence_number);
         if (token != 0)
             members[token].push_back ({*ei, rank});
-        if (collect_slot_members (target (*ei, *m_graph), rank, visited, members, ambiguous, mod)
+        if (collect_slot_members (target (*ei, *m_graph),
+                                  rank,
+                                  visited,
+                                  members,
+                                  ambiguous,
+                                  ranks,
+                                  mod)
             < 0)
             return -1;
     }
@@ -910,11 +920,49 @@ int dfu_impl_t::collect_slots (vtx_t root,
     // (RFC 20), and the job shell would restrict tasks to the slot
     // resources, e.g. for exclusive allocations. Any slot shape counts.
     if (!required) {
+        std::set<int64_t> ranks;
+        std::set<int64_t> slot_ranks;
         if (m_slot_capture.epoch != m_sequence_number)
             return 0;
-        if (collect_slot_members (root, -1, visited, members, ambiguous) < 0) {
+        if (collect_slot_members (root, -1, visited, members, ambiguous, &ranks) < 0) {
             errno = ENOMEM;
             return -1;
+        }
+        // The ranks a slot occupies: its own rank, or, for a slot that
+        // contains node-like vertices (slot above node), theirs.
+        for (const auto &[token, edges] : members) {
+            for (const auto &[e, r] : edges) {
+                if (r >= 0) {
+                    slot_ranks.insert (r);
+                    continue;
+                }
+                std::set<vtx_t> below;
+                std::map<uint64_t, std::vector<std::pair<edg_t, int64_t>>> unused;
+                bool amb = false;
+                if (collect_slot_members (target (e, *m_graph),
+                                          -1,
+                                          below,
+                                          unused,
+                                          amb,
+                                          &slot_ranks,
+                                          modify_traversal (source (e, *m_graph), false))
+                    < 0) {
+                    errno = ENOMEM;
+                    return -1;
+                }
+            }
+        }
+        // TEMPORARY (flux-framework/flux-core#7523): the job shell needs
+        // a task on every rank of R and uses nslots as the task slot
+        // count. If a rank of the allocation holds no task slot, e.g. the
+        // storage node of a rabbit jobspec, nslots would leave that rank
+        // without a task and the job would fail at shell init. Omit
+        // nslots then, so the shell counts slots from the jobspec as
+        // before. Remove once the shell supports ranks without tasks.
+        ranks.erase (-1);
+        for (auto r : ranks) {
+            if (slot_ranks.find (r) == slot_ranks.end ())
+                return 0;
         }
         nslots = static_cast<int64_t> (members.size ());
         return 0;
