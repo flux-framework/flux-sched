@@ -139,6 +139,22 @@ test_expect_success 'flexible traverser accepts sibling slots' '
 	    "match allocate ${jobspecs}/or-siblings-one-label.yaml" >sib1.R &&
 	jq -e ".execution.nslots == 2" sib1.R
 '
+test_expect_success 'sibling slots with different counts are rejected' '
+	test_must_fail rq rv1_nosched flexible \
+	    "match allocate ${jobspecs}/or-counts-3-2.yaml" &&
+	grep "sibling slots must request the same count: .a. requests 3, .b. requests 2" rq.err &&
+	test_must_fail rq rv1_nosched flexible \
+	    "match allocate ${jobspecs}/or-counts-1-2.yaml" &&
+	grep "sibling slots must request the same count: .a. requests 1, .b. requests 2" rq.err &&
+	test_must_fail rq rv1_nosched flexible \
+	    "match allocate ${jobspecs}/or-counts-range.yaml" &&
+	grep "sibling slots must request the same count: .a. requests 1-4, .b. requests 1-2" rq.err
+'
+test_expect_success 'sibling slots with equal count ranges are accepted' '
+	rq rv1_nosched flexible \
+	    "match allocate ${jobspecs}/or-counts-range-equal.yaml" >range.R &&
+	jq -e ".execution.nslots == 4" range.R
+'
 test_expect_success 'a task slot containing a socket is rejected' '
 	rq rv1_nosched flexible "match allocate ${jobspecs}/unsupported-socket.yaml" \
 	    "match allocate ${jobspecs}/xor.yaml" >u.R &&

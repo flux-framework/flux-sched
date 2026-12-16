@@ -16,6 +16,8 @@ extern "C" {
 
 #include <cstdlib>
 #include <cerrno>
+#include <limits>
+
 #include "resource/traversers/dfu.hpp"
 #include "resource/schema/perf_data.hpp"
 
@@ -100,6 +102,49 @@ static bool has_no_sibling_slots (const std::vector<Flux::Jobspec::Resource> &re
     if (nslots > 1) {
         why = "sibling slots, which only the flexible traverser supports";
         return false;
+    }
+    return true;
+}
+
+/* Return a jobspec count as text, e.g. "3" or "2-8" or "2+2".
+ */
+static std::string count_str (const Flux::Jobspec::Resource &r)
+{
+    std::string s = std::to_string (r.count.min);
+    if (r.count.max == r.count.min)
+        return s;
+    if (r.count.max != std::numeric_limits<unsigned int>::max ())
+        s += "-" + std::to_string (r.count.max);
+    if (r.count.oper != '+' || r.count.operand != 1)
+        s += std::string (1, r.count.oper) + std::to_string (r.count.operand);
+    else if (r.count.max == std::numeric_limits<unsigned int>::max ())
+        s += "+";
+    return s;
+}
+
+/* Return false and set why if sibling slots, at any level, request
+ * different counts. The flexible traverser fills one pool of slots from
+ * all siblings, sized by the last sibling's count, so siblings with
+ * different counts would get a count that no sibling requested.
+ */
+static bool sibling_slot_counts_equal (const std::vector<Flux::Jobspec::Resource> &resources,
+                                       std::string &why)
+{
+    const Flux::Jobspec::Resource *first = nullptr;
+    for (const auto &r : resources) {
+        if (r.type == slot_rt) {
+            if (!first) {
+                first = &r;
+            } else if (r.count.min != first->count.min || r.count.max != first->count.max
+                       || r.count.oper != first->count.oper
+                       || r.count.operand != first->count.operand) {
+                why = "sibling slots must request the same count: '" + first->label + "' requests "
+                      + count_str (*first) + ", '" + r.label + "' requests " + count_str (r);
+                return false;
+            }
+        }
+        if (!sibling_slot_counts_equal (r.with, why))
+            return false;
     }
     return true;
 }
@@ -450,6 +495,17 @@ int dfu_traverser_t::run (Jobspec::Jobspec &jobspec,
         std::string why;
         if (!has_no_sibling_slots (jobspec.resources, why)) {
             traverser->add_err_message ("jobspec has " + why + ".\n");
+            errno = ENOTSUP;
+            return -1;
+        }
+    }
+
+    // Sibling slots are alternatives filled from one pool of slots, so
+    // they must request the same count.
+    {
+        std::string why;
+        if (!sibling_slot_counts_equal (jobspec.resources, why)) {
+            traverser->add_err_message (why + ".\n");
             errno = ENOTSUP;
             return -1;
         }
