@@ -150,6 +150,16 @@ test_expect_success 'sibling slots with different counts are rejected' '
 	    "match allocate ${jobspecs}/or-counts-range.yaml" &&
 	grep "sibling slots must request the same count: .a. requests 1-4, .b. requests 1-2" rq.err
 '
+test_expect_success 'a rejected exclusive jobspec does not make later jobs exclusive' '
+	m="match allocate ${jobspecs}/single-label.yaml" &&
+	rq rv1_nosched flexible \
+	    "match allocate ${jobspecs}/or-counts-exclusive.yaml" "$m" "$m" \
+	    >after-reject.R &&
+	grep "sibling slots must request the same count" rq.err &&
+	test $(wc -l <after-reject.R) -eq 2 &&
+	jq -s -e "map(.execution.R_lite[0].children) ==
+	    [{\"core\":\"12-15\"},{\"core\":\"8-11\"}]" after-reject.R
+'
 test_expect_success 'sibling slots with equal count ranges are accepted' '
 	rq rv1_nosched flexible \
 	    "match allocate ${jobspecs}/or-counts-range-equal.yaml" >range.R &&

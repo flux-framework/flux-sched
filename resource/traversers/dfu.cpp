@@ -515,9 +515,17 @@ int dfu_traverser_t::run (Jobspec::Jobspec &jobspec,
     std::unordered_map<resource_type_t, int64_t> dfv;
 
     traverser->prime_jobspec (jobspec.resources, dfv);
+    // prime_jobspec () adds the jobspec's exclusive types to the matcher.
+    // Restore them on every early return, or a rejected job would make
+    // later jobs exclusive.
+    auto fail = [&] (int err) {
+        traverser->reset_exclusive_resource_types (exclusive_types);
+        errno = err;
+        return -1;
+    };
     if (meta.build (jobspec, detail::jobmeta_t::alloc_type_t::AT_ALLOC, jobid, *at, graph_duration)
         < 0)
-        return -1;
+        return fail (errno);
 
     // Sibling slots need a traverser that can choose between them. The
     // simple traverser would silently use only the last one.
@@ -525,8 +533,7 @@ int dfu_traverser_t::run (Jobspec::Jobspec &jobspec,
         std::string why;
         if (!has_no_sibling_slots (jobspec.resources, why)) {
             traverser->add_err_message ("jobspec has " + why + ".\n");
-            errno = ENOTSUP;
-            return -1;
+            return fail (ENOTSUP);
         }
     }
 
@@ -536,8 +543,7 @@ int dfu_traverser_t::run (Jobspec::Jobspec &jobspec,
         std::string why;
         if (!sibling_slot_counts_equal (jobspec.resources, why)) {
             traverser->add_err_message (why + ".\n");
-            errno = ENOTSUP;
-            return -1;
+            return fail (ENOTSUP);
         }
     }
 
@@ -551,14 +557,12 @@ int dfu_traverser_t::run (Jobspec::Jobspec &jobspec,
         if (!slot_alternatives_named (jobspec.resources, meta, why)) {
             traverser->add_err_message ("jobspec has more than one task slot label: " + why
                                         + ".\n");
-            errno = ENOTSUP;
-            return -1;
+            return fail (ENOTSUP);
         }
         if (!task_slots_supported (jobspec.resources, meta, why)) {
             traverser->add_err_message ("jobspec has more than one task slot label: " + why
                                         + ".\n");
-            errno = ENOTSUP;
-            return -1;
+            return fail (ENOTSUP);
         }
     }
 
