@@ -844,11 +844,16 @@ int dfu_impl_t::remove_subgraph (const std::vector<vtx_t> &roots, std::set<vtx_t
 // Task Slot Collection
 ////////////////////////////////////////////////////////////////////////////////
 
-/* Walk the logically selected subgraph: dominant subsystem edges stamped
- * with the current sequence number ONLY. Unlike upd_dfv (), this does not
- * follow unselected descendants of exclusive resources (shadow emission),
- * since resources included only for exclusivity belong to no task slot.
- * Gather (edge, rank) for every edge with slot membership in this epoch.
+/* Walk the allocation in the dominant subsystem as upd_dfv () does, and
+ * gather (edge, rank) for every edge with slot membership in this epoch.
+ * Below an exclusive vertex the walk follows every edge, so ranks covers
+ * the whole allocation. Slot members are gathered only below edges that
+ * were selected (path_selected): enforce () stamps slot tokens during
+ * local selection, before an ancestor picks among its children, so a
+ * token below a child the ancestor rejected (e.g. the other socket of an
+ * exclusive node) is not part of the allocation. Levels the jobspec does
+ * not name are never stamped, so an unstamped edge counts as rejected
+ * only if its parent stamped another edge to the same resource type.
  */
 int dfu_impl_t::collect_slot_members (
     vtx_t u,
@@ -857,16 +862,16 @@ int dfu_impl_t::collect_slot_members (
     std::map<uint64_t, std::vector<std::pair<edg_t, int64_t>>> &members,
     bool &ambiguous,
     std::set<int64_t> *ranks,
-    bool mod_trav)
+    bool mod_trav,
+    bool path_selected)
 {
     subsystem_t dom = m_match->dom_subsystem ();
     f_out_edg_iterator_t ei, ei_end;
     if (!visited.insert (u).second)
         return 0;
-    // Walk the allocation as upd_dfv () does: below a vertex of an
-    // exclusive type (e.g. node_exclusive policies), the match stamps only
-    // part of the subtree, so follow every edge there. Slot membership is
-    // still scoped by the current epoch.
+    // Below a vertex of an exclusive type (e.g. node_exclusive policies),
+    // the match stamps only part of the subtree, so follow every edge
+    // there, as upd_dfv () does.
     bool mod = modify_traversal (u, mod_trav);
     // The execution target of a vertex is the rank of its nearest
     // node-like ancestor (the R_lite writer's gatherer types).
@@ -876,24 +881,39 @@ int dfu_impl_t::collect_slot_members (
         if (ranks)
             ranks->insert (rank);
     }
+    // Resource types this vertex chose among: it stamped an edge to them
+    std::set<resource_type_t> chosen_types;
+    if (mod && path_selected) {
+        for (tie (ei, ei_end) = out_edges (u, *m_graph); ei != ei_end; ++ei) {
+            if (in_subsystem (*ei, dom)
+                && (*m_graph)[*ei].idata.get_sequence_number () == m_sequence_number)
+                chosen_types.insert ((*m_graph)[target (*ei, *m_graph)].type);
+        }
+    }
     for (tie (ei, ei_end) = out_edges (u, *m_graph); ei != ei_end; ++ei) {
         if (!in_subsystem (*ei, dom))
             continue;
         const auto &idata = (*m_graph)[*ei].idata;
         if (stop_explore_best (*ei, mod))
             continue;
-        if (idata.slot_member_ambiguous (m_sequence_number))
-            ambiguous = true;
-        uint64_t token = idata.get_slot_token (m_sequence_number);
-        if (token != 0)
-            members[token].push_back ({*ei, rank});
+        bool selected = path_selected
+                        && (idata.get_sequence_number () == m_sequence_number
+                            || !chosen_types.contains ((*m_graph)[target (*ei, *m_graph)].type));
+        if (selected) {
+            if (idata.slot_member_ambiguous (m_sequence_number))
+                ambiguous = true;
+            uint64_t token = idata.get_slot_token (m_sequence_number);
+            if (token != 0)
+                members[token].push_back ({*ei, rank});
+        }
         if (collect_slot_members (target (*ei, *m_graph),
                                   rank,
                                   visited,
                                   members,
                                   ambiguous,
                                   ranks,
-                                  mod)
+                                  mod,
+                                  selected)
             < 0)
             return -1;
     }

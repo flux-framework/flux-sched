@@ -1,0 +1,35 @@
+version: 9999
+resources:
+  - type: node
+    exclusive: true
+    count: 1
+    with:
+      - type: socket
+        count: 1
+        with:
+          - type: xor_slot
+            count: 2
+            label: gpu_opt
+            with:
+              - type: core
+                count: 2
+              - type: gpu
+                count: 1
+          - type: xor_slot
+            count: 2
+            label: cpu_opt
+            with:
+              - type: core
+                count: 2
+tasks:
+  - command: [ "app" ]
+    slot: gpu_opt
+    count:
+      per_slot: 2
+  - command: [ "app2" ]
+    slot: cpu_opt
+    count:
+      per_slot: 1
+attributes:
+  system:
+    duration: 3600

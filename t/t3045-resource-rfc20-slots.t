@@ -90,6 +90,34 @@ test_expect_success 'a structural resource prefix is not a task slot' '
 	jq -e ".execution.nslots == 2" sock.R &&
 	jq -e "[.execution.R_lite[0].slots[].label] == [\"cpu_opt\",\"cpu_opt\"]" sock.R
 '
+# Under node exclusivity every socket of the node is in R, but only the
+# slots of the selected socket are task slots.
+sock_rq () {
+	policy=$1 && jobspec=$2 &&
+	printf "match allocate %s\nquit\n" ${jobspecs}/${jobspec} >cmds &&
+	${query} -L ${jgf} -f jgf -S CA -P ${policy} -T flexible \
+	    -F rv1_nosched <cmds | grep "^{"
+}
+test_expect_success 'node exclusive policy: slots only on the selected socket' '
+	sock_rq hinodex xor-socket-prefix.yaml >sock-hinodex.R &&
+	jq -e ".execution.R_lite[0].children.core == \"0-35\"" sock-hinodex.R &&
+	jq -e ".execution.nslots == 2" sock-hinodex.R &&
+	jq -e "[.execution.R_lite[0].slots[].core] == [\"32-33\",\"34-35\"]" \
+	    sock-hinodex.R
+'
+test_expect_success 'exclusive node: slots only on the selected socket' '
+	sock_rq high xor-socket-exclusive.yaml >sock-excl.R &&
+	jq -e ".execution.R_lite[0].children.core == \"0-35\"" sock-excl.R &&
+	jq -e ".execution.nslots == 2" sock-excl.R &&
+	jq -e "[.execution.R_lite[0].slots[].core] == [\"32-33\",\"34-35\"]" \
+	    sock-excl.R
+'
+test_expect_success 'node exclusive policy: one task label counts selected slots' '
+	sock_rq hinodex xor-socket-one-label.yaml >sock-one.R &&
+	jq -e ".execution.R_lite[0].children.core == \"0-35\"" sock-one.R &&
+	jq -e ".execution.nslots == 2" sock-one.R &&
+	jq -e ".execution.R_lite[0] | has(\"slots\") | not" sock-one.R
+'
 test_expect_success 'a single task label emits nslots but no slots' '
 	rq rv1_nosched flexible "match allocate ${jobspecs}/single-label.yaml" >one.R &&
 	jq -e ".execution.nslots == 2" one.R &&

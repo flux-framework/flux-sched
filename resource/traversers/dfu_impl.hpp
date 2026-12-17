@@ -653,7 +653,8 @@ class dfu_impl_t {
                               std::map<uint64_t, std::vector<std::pair<edg_t, int64_t>>> &members,
                               bool &ambiguous,
                               std::set<int64_t> *ranks = nullptr,
-                              bool mod_trav = false);
+                              bool mod_trav = false,
+                              bool path_selected = true);
     int has_root (vtx_t root,
                   std::vector<Jobspec::Resource> &resources,
                   scoring_api_t &dfu,
