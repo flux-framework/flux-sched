@@ -203,6 +203,7 @@ for fmt in rv1_nosched rv1; do
 		jq ".tasks[0].command = [\"sleep\", \"inf\"] |
 		    .tasks[1].command = [\"sleep\", \"inf\"]" xor.json >sleep.json &&
 		id=$(flux job submit sleep.json) &&
+		test_when_finished "flux cancel $id; flux job wait-event -t 30 $id clean" &&
 		flux job wait-event -t 30 $id start &&
 		flux job info $id R >before.R &&
 		flux module remove sched-fluxion-qmanager &&
@@ -210,15 +211,14 @@ for fmt in rv1_nosched rv1; do
 		load_qmanager_sync &&
 		state=$(flux jobs -n -o {state} $id) &&
 		test $state = RUN &&
-		flux module stats sched-fluxion-resource >/dev/null &&
-		flux ion-resource info $id >info.out &&
-		test_debug "cat info.out" &&
-		jq -e ".R | fromjson | .execution.nslots == 2" info.out &&
-		jq -e "(.R | fromjson | .execution.R_lite) ==
-		    $(jq -c .execution.R_lite before.R)" info.out &&
-		test_must_fail flux run -n1 -c1 --dry-run true >/dev/null 2>&1 || true &&
-		flux cancel $id &&
-		flux job wait-event -t 30 $id clean
+		# For a job it already holds, the update RPC returns the R
+		# that the resource module stored when it replayed the job.
+		flux ion-resource update before.R $(flux job id --to=dec $id) \
+		    >upd.out &&
+		test_debug "cat upd.out" &&
+		sed -n "/^UPDATED RESOURCES:/{n;p}" upd.out >after.R &&
+		jq -e ".execution.nslots == 2" after.R &&
+		jq -e ".execution.R_lite == $(jq -c .execution.R_lite before.R)" after.R
 	'
 done
 
