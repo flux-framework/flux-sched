@@ -290,6 +290,22 @@ for bad in "nslots=5" \
 		    {\"core\":\"12-15\",\"gpu\":\"2-3\"}" bad.out
 	'
 done
+test_expect_success 'update rejects a slot group with an empty label' '
+	jq -c ".execution.R_lite[0].slots[0].label = \"\"" orig.R >nolabel.R &&
+	jq -e ".execution.R_lite[0].slots[0].label == \"\"" nolabel.R &&
+	rq rv1_nosched flexible "update allocate rv1exec nolabel.R 7 0 3600" \
+	    "match allocate ${jobspecs}/xor-2node.yaml" >nolabel.out &&
+	grep "invalid RFC 20 slots" rq.err &&
+	test $(wc -l <nolabel.out) -eq 1
+'
+test_expect_success 'update rejects nslots above INT_MAX without slots' '
+	jq -c "del(.execution.R_lite[0].slots) | .execution.nslots = 2147483648" \
+	    orig.R >bignslots.R &&
+	rq rv1_nosched flexible "update allocate rv1exec bignslots.R 7 0 3600" \
+	    "match allocate ${jobspecs}/xor-2node.yaml" >bignslots.out &&
+	grep "invalid RFC 20 slots" rq.err &&
+	test $(wc -l <bignslots.out) -eq 1
+'
 test_expect_success 'update rejects slots on only some entries' '
 	cat >partial-slots.R <<-EOF &&
 	{"version": 1, "execution": {"R_lite": [

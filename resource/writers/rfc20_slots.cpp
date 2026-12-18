@@ -101,7 +101,7 @@ int replay_slots_parse (json_t *R, replay_slots_t &rs, std::string &err)
                 json_t *count = json_object_get (group, "count");
                 const char *key;
                 json_t *val;
-                if (!json_is_object (group) || !label || !json_is_integer (count)
+                if (!json_is_object (group) || !label || *label == '\0' || !json_is_integer (count)
                     || json_integer_value (count) <= 0)
                     return fail (err, "group needs a label and a count > 0");
                 int64_t group_count = json_integer_value (count);
@@ -138,8 +138,11 @@ int replay_slots_parse (json_t *R, replay_slots_t &rs, std::string &err)
         return fail (err, "slots must be on every R_lite entry or none");
     rs.present = with_slots != 0;
     if ((nslots = json_object_get (execution, "nslots"))) {
-        if (!json_is_integer (nslots) || json_integer_value (nslots) < 0)
-            return fail (err, "nslots must be a nonnegative integer");
+        // The job shell keeps nslots in an int, so the writers and
+        // replay both cap it at INT_MAX (a shell limit, not RFC 20)
+        if (!json_is_integer (nslots) || json_integer_value (nslots) < 0
+            || json_integer_value (nslots) > INT_MAX)
+            return fail (err, "nslots must be an integer from 0 to INT_MAX");
         rs.has_nslots = true;
         rs.nslots = json_integer_value (nslots);
         if (rs.present && rs.nslots != total)
