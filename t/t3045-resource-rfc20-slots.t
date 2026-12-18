@@ -193,6 +193,11 @@ test_expect_success 'sibling slots with equal count ranges are accepted' '
 	    "match allocate ${jobspecs}/or-counts-range-equal.yaml" >range.R &&
 	jq -e ".execution.nslots == 4" range.R
 '
+test_expect_success 'sibling slots with equal counts written differently are accepted' '
+	rq rv1_nosched flexible \
+	    "match allocate ${jobspecs}/or-counts-fixed-equal.yaml" >fixed.R &&
+	jq -e ".execution.nslots == 2" fixed.R
+'
 # TEMPORARY (flux-framework/flux-core#7523): RFC 20 allows slots: [] for a
 # rank with no task slot, but the job shell needs a task on every rank.
 test_expect_success 'an alternative that no task names is rejected' '

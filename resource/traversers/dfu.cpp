@@ -106,13 +106,72 @@ static bool has_no_sibling_slots (const std::vector<Flux::Jobspec::Resource> &re
     return true;
 }
 
+/* The counts a jobspec count allows, from min stepping by the operator
+ * up to max. Return false if there are more than limit of them, e.g. for
+ * an unbounded max.
+ */
+static bool allowed_counts (const Flux::Jobspec::Resource &r,
+                            std::vector<unsigned> &counts,
+                            size_t limit = 1024)
+{
+    const auto &c = r.count;
+    unsigned v = c.min;
+    counts.clear ();
+    while (v <= c.max) {
+        if (counts.size () == limit)
+            return false;
+        counts.push_back (v);
+        uint64_t next;
+        switch (c.oper) {
+            case '+':
+                next = static_cast<uint64_t> (v) + c.operand;
+                break;
+            case '*':
+                next = static_cast<uint64_t> (v) * c.operand;
+                break;
+            case '^': {
+                next = 1;
+                for (int i = 0; i < c.operand && next <= c.max; i++)
+                    next *= v;
+                break;
+            }
+            default:
+                return true;
+        }
+        // An operator that does not grow v (e.g. 1^2) allows only min
+        if (next <= v || next > c.max)
+            break;
+        v = static_cast<unsigned> (next);
+    }
+    return true;
+}
+
+/* Return true if two jobspec counts allow the same counts, however they
+ * are written: count: 2 and {min: 2, max: 2, operator: "*", operand: 2}
+ * both request exactly 2.
+ */
+static bool same_counts (const Flux::Jobspec::Resource &a, const Flux::Jobspec::Resource &b)
+{
+    std::vector<unsigned> ca, cb;
+    bool fa = allowed_counts (a, ca);
+    bool fb = allowed_counts (b, cb);
+    if (fa && fb)
+        return ca == cb;
+    if (fa != fb)
+        return false;
+    // Too many to list (e.g. unbounded): compare how they are written
+    return a.count.min == b.count.min && a.count.max == b.count.max && a.count.oper == b.count.oper
+           && a.count.operand == b.count.operand;
+}
+
 /* Return a jobspec count as text, e.g. "3" or "2-8" or "2+2".
  */
 static std::string count_str (const Flux::Jobspec::Resource &r)
 {
+    std::vector<unsigned> counts;
+    if (allowed_counts (r, counts) && counts.size () == 1)
+        return std::to_string (counts[0]);
     std::string s = std::to_string (r.count.min);
-    if (r.count.max == r.count.min)
-        return s;
     if (r.count.max != std::numeric_limits<unsigned int>::max ())
         s += "-" + std::to_string (r.count.max);
     if (r.count.oper != '+' || r.count.operand != 1)
@@ -135,9 +194,7 @@ static bool sibling_slot_counts_equal (const std::vector<Flux::Jobspec::Resource
         if (r.type == slot_rt) {
             if (!first) {
                 first = &r;
-            } else if (r.count.min != first->count.min || r.count.max != first->count.max
-                       || r.count.oper != first->count.oper
-                       || r.count.operand != first->count.operand) {
+            } else if (!same_counts (r, *first)) {
                 why = "sibling slots must request the same count: '" + first->label + "' requests "
                       + count_str (*first) + ", '" + r.label + "' requests " + count_str (r);
                 return false;

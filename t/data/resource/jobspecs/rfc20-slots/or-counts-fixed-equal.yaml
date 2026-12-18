@@ -1,0 +1,35 @@
+version: 9999
+resources:
+- type: node
+  count: 1
+  with:
+  - type: slot
+    count: 2
+    label: a
+    with:
+    - type: core
+      count: 1
+  - type: slot
+    count:
+      min: 2
+      max: 2
+      operator: '*'
+      operand: 2
+    label: b
+    with:
+    - type: core
+      count: 1
+tasks:
+- command:
+  - A
+  slot: a
+  count:
+    per_slot: 1
+- command:
+  - B
+  slot: b
+  count:
+    per_slot: 1
+attributes:
+  system:
+    duration: 3600
