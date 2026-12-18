@@ -15,6 +15,9 @@
 #include <string>
 #include <sstream>
 #include <set>
+#include <map>
+#include <vector>
+#include <utility>
 
 extern "C" {
 #include <jansson.h>
@@ -35,6 +38,18 @@ enum class match_format_t {
     RV1_NOSCHED,
     RV1_SHORTHAND,
     PRETTY_SIMPLE
+};
+
+/*! An RFC 20 task slot group on one execution target: `count` task slots
+ *  with label `label` whose resources are `ids` (logical IDs per type,
+ *  sorted). The traverser produces one group with count 1 per selected
+ *  task slot.
+ */
+struct task_slot_t {
+    int64_t rank = -1;
+    std::string label;
+    int64_t count = 1;
+    std::map<resource_type_t, std::vector<int64_t>> ids;
 };
 
 /*! Base match writers class for a matched resource set
@@ -66,6 +81,33 @@ class match_writers_t {
         return 0;
     }
     virtual int emit_attrs (const std::string &k, const std::string &v)
+    {
+        return 0;
+    }
+    /*! Supply the complete RFC 20 task slot groups of the allocation being
+     *  emitted, before its vertices are emitted. Writers without execution
+     *  metadata ignore them.
+     */
+    virtual int emit_slots (const std::vector<task_slot_t> &slots)
+    {
+        return 0;
+    }
+    /*! After all vertices were emitted, check that the slot groups agree
+     *  with the emitted resources. Returns -1 with errno set otherwise.
+     */
+    virtual int finish_slots ()
+    {
+        return 0;
+    }
+    //! Discard any slot groups and nslots supplied for the current operation
+    virtual void reset_slots ()
+    {
+    }
+    /*! Supply the number of task slots of the allocation being emitted
+     *  (RFC 20 nslots), before its vertices are emitted. 0 means none.
+     *  Writers without execution metadata ignore it.
+     */
+    virtual int emit_nslots (int64_t nslots)
     {
         return 0;
     }
@@ -237,6 +279,13 @@ class rlite_match_writers_t : public match_writers_t {
                   const std::map<std::string, std::string> &agfilter_data,
                   bool exclusive,
                   bool excl_parent) override;
+    int emit_slots (const std::vector<task_slot_t> &slots) override;
+    int finish_slots () override;
+    void reset_slots () override;
+    //! True if the current operation has slot groups to emit
+    bool slots_present () const;
+    //! Total task slots of the current operation (RFC 20 nslots)
+    int64_t nslots () const;
 
    private:
     class rank_host_t {
@@ -249,9 +298,18 @@ class rlite_match_writers_t : public match_writers_t {
     int get_gatherer_children (std::string &children);
     int fill (json_t *rlite_array, json_t *host_array, json_t *props);
     int fill_hosts (std::vector<std::string> &hosts, json_t *host_array);
+    int get_gatherer_slots (int64_t rank, std::string &slots);
 
     std::map<resource_type_t, std::vector<int64_t>> m_reducer;
-    std::map<std::string, std::vector<rank_host_t>> m_gl_gatherer;
+    //! keyed by the (children, slots) signatures of each execution target;
+    //! the slots signature is empty when no slot groups are emitted
+    std::map<std::pair<std::string, std::string>, std::vector<rank_host_t>> m_gl_gatherer;
+    //! RFC 20 slot groups of the current operation by rank
+    bool m_slots_present = false;
+    bool m_slots_error = false;
+    int64_t m_nslots = 0;
+    std::map<int64_t, std::vector<task_slot_t>> m_slots;
+    std::set<int64_t> m_slots_emitted;  //!< ranks whose groups were emitted
     std::map<std::string, std::vector<int64_t>> m_gl_prop_gatherer;
     std::set<resource_type_t> m_gatherer;
 };
@@ -276,6 +334,10 @@ class rv1_match_writers_t : public match_writers_t {
                   bool excl_parent) override;
     virtual int emit_tm (int64_t start_tm, int64_t end_tm);
     virtual int emit_attrs (const std::string &k, const std::string &v);
+    int emit_slots (const std::vector<task_slot_t> &slots) override;
+    int finish_slots () override;
+    void reset_slots () override;
+    int emit_nslots (int64_t nslots) override;
 
    protected:
     virtual jgf_match_writers_t &get_jgf ();
@@ -286,6 +348,7 @@ class rv1_match_writers_t : public match_writers_t {
     rlite_match_writers_t rlite;
     int64_t m_starttime = 0;
     int64_t m_expiration = 0;
+    int64_t m_nslots = 0;
     std::map<std::string, std::string> m_attrs;
     jgf_match_writers_t jgf_writer;
 };
@@ -305,11 +368,16 @@ class rv1_nosched_match_writers_t : public match_writers_t {
                   bool exclusive,
                   bool excl_parent) override;
     virtual int emit_tm (int64_t start_tm, int64_t end_tm);
+    int emit_slots (const std::vector<task_slot_t> &slots) override;
+    int finish_slots () override;
+    void reset_slots () override;
+    int emit_nslots (int64_t nslots) override;
 
    private:
     rlite_match_writers_t rlite;
     int64_t m_starttime = 0;
     int64_t m_expiration = 0;
+    int64_t m_nslots = 0;
 };
 
 /*! R Version 1 with JGF shorthand writer

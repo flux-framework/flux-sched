@@ -16,6 +16,8 @@ extern "C" {
 
 #include <cstdlib>
 #include <cerrno>
+#include <limits>
+
 #include "resource/traversers/dfu.hpp"
 #include "resource/schema/perf_data.hpp"
 
@@ -58,6 +60,180 @@ int dfu_traverser_t::is_satisfiable (Jobspec::Jobspec &jobspec,
     m_total_postorder = traverser->get_postorder_count ();
 
     return rc;
+}
+
+/* Return false and set why if a slot named by a task has a shape that
+ * slot output does not support yet: each task slot must contain only
+ * core and gpu leaves (this also excludes nested task slots).
+ */
+static bool task_slots_supported (const std::vector<Flux::Jobspec::Resource> &resources,
+                                  const detail::jobmeta_t &meta,
+                                  std::string &why)
+{
+    for (const auto &r : resources) {
+        if ((r.type == slot_rt || r.type == xor_slot_rt) && meta.is_task_label (r.label)) {
+            for (const auto &c : r.with) {
+                if ((c.type != core_rt && c.type != gpu_rt) || !c.with.empty ()) {
+                    why = "task slot '" + r.label + "' contains " + c.type.get ()
+                          + "; task slots may only contain core and gpu";
+                    return false;
+                }
+            }
+        }
+        if (!task_slots_supported (r.with, meta, why))
+            return false;
+    }
+    return true;
+}
+
+/* Return false and set why if resources, at any level, contain more than
+ * one slot in the same with list.
+ */
+static bool has_no_sibling_slots (const std::vector<Flux::Jobspec::Resource> &resources,
+                                  std::string &why)
+{
+    int nslots = 0;
+    for (const auto &r : resources) {
+        if (r.type == slot_rt)
+            nslots++;
+        if (!has_no_sibling_slots (r.with, why))
+            return false;
+    }
+    if (nslots > 1) {
+        why = "sibling slots, which only the flexible traverser supports";
+        return false;
+    }
+    return true;
+}
+
+/* The counts a jobspec count allows, from min stepping by the operator
+ * up to max. Return false if there are more than limit of them, e.g. for
+ * an unbounded max.
+ */
+static bool allowed_counts (const Flux::Jobspec::Resource &r,
+                            std::vector<unsigned> &counts,
+                            size_t limit = 1024)
+{
+    const auto &c = r.count;
+    unsigned v = c.min;
+    counts.clear ();
+    while (v <= c.max) {
+        if (counts.size () == limit)
+            return false;
+        counts.push_back (v);
+        uint64_t next;
+        switch (c.oper) {
+            case '+':
+                next = static_cast<uint64_t> (v) + c.operand;
+                break;
+            case '*':
+                next = static_cast<uint64_t> (v) * c.operand;
+                break;
+            case '^': {
+                next = 1;
+                for (int i = 0; i < c.operand && next <= c.max; i++)
+                    next *= v;
+                break;
+            }
+            default:
+                return true;
+        }
+        // An operator that does not grow v (e.g. 1^2) allows only min
+        if (next <= v || next > c.max)
+            break;
+        v = static_cast<unsigned> (next);
+    }
+    return true;
+}
+
+/* Return true if two jobspec counts allow the same counts, however they
+ * are written: count: 2 and {min: 2, max: 2, operator: "*", operand: 2}
+ * both request exactly 2.
+ */
+static bool same_counts (const Flux::Jobspec::Resource &a, const Flux::Jobspec::Resource &b)
+{
+    std::vector<unsigned> ca, cb;
+    bool fa = allowed_counts (a, ca);
+    bool fb = allowed_counts (b, cb);
+    if (fa && fb)
+        return ca == cb;
+    if (fa != fb)
+        return false;
+    // Too many to list (e.g. unbounded): compare how they are written
+    return a.count.min == b.count.min && a.count.max == b.count.max && a.count.oper == b.count.oper
+           && a.count.operand == b.count.operand;
+}
+
+/* Return a jobspec count as text, e.g. "3" or "2-8" or "2+2".
+ */
+static std::string count_str (const Flux::Jobspec::Resource &r)
+{
+    std::vector<unsigned> counts;
+    if (allowed_counts (r, counts) && counts.size () == 1)
+        return std::to_string (counts[0]);
+    std::string s = std::to_string (r.count.min);
+    if (r.count.max != std::numeric_limits<unsigned int>::max ())
+        s += "-" + std::to_string (r.count.max);
+    if (r.count.oper != '+' || r.count.operand != 1)
+        s += std::string (1, r.count.oper) + std::to_string (r.count.operand);
+    else if (r.count.max == std::numeric_limits<unsigned int>::max ())
+        s += "+";
+    return s;
+}
+
+/* Return false and set why if sibling slots, at any level, request
+ * different counts. The flexible traverser fills one pool of slots from
+ * all siblings, sized by the last sibling's count, so siblings with
+ * different counts would get a count that no sibling requested.
+ */
+static bool sibling_slot_counts_equal (const std::vector<Flux::Jobspec::Resource> &resources,
+                                       std::string &why)
+{
+    const Flux::Jobspec::Resource *first = nullptr;
+    for (const auto &r : resources) {
+        if (r.type == slot_rt) {
+            if (!first) {
+                first = &r;
+            } else if (!same_counts (r, *first)) {
+                why = "sibling slots must request the same count: '" + first->label + "' requests "
+                      + count_str (*first) + ", '" + r.label + "' requests " + count_str (r);
+                return false;
+            }
+        }
+        if (!sibling_slot_counts_equal (r.with, why))
+            return false;
+    }
+    return true;
+}
+
+/* Return false and set why if a set of sibling slot alternatives, at any
+ * level, has some members named by a jobspec task and some not. A chosen
+ * alternative that no task names would give its resources no task.
+ */
+static bool slot_alternatives_named (const std::vector<Flux::Jobspec::Resource> &resources,
+                                     const detail::jobmeta_t &meta,
+                                     std::string &why)
+{
+    const Flux::Jobspec::Resource *named = nullptr;
+    const Flux::Jobspec::Resource *unnamed = nullptr;
+    int nalts = 0;
+    for (const auto &r : resources) {
+        if (r.type == slot_rt || r.type == xor_slot_rt) {
+            nalts++;
+            if (meta.is_task_label (r.label))
+                named = &r;
+            else if (!unnamed)
+                unnamed = &r;
+        }
+        if (!slot_alternatives_named (r.with, meta, why))
+            return false;
+    }
+    if (nalts > 1 && named && unnamed) {
+        why = "slot alternatives must all be named by jobspec tasks: '" + named->label
+              + "' is, but '" + unnamed->label + "' is not";
+        return false;
+    }
+    return true;
 }
 
 int dfu_traverser_t::request_feasible (detail::jobmeta_t const &meta,
@@ -396,9 +572,56 @@ int dfu_traverser_t::run (Jobspec::Jobspec &jobspec,
     std::unordered_map<resource_type_t, int64_t> dfv;
 
     traverser->prime_jobspec (jobspec.resources, dfv);
+    // prime_jobspec () adds the jobspec's exclusive types to the matcher.
+    // Restore them on every early return, or a rejected job would make
+    // later jobs exclusive.
+    auto fail = [&] (int err) {
+        traverser->reset_exclusive_resource_types (exclusive_types);
+        errno = err;
+        return -1;
+    };
     if (meta.build (jobspec, detail::jobmeta_t::alloc_type_t::AT_ALLOC, jobid, *at, graph_duration)
         < 0)
-        return -1;
+        return fail (errno);
+
+    // Sibling slots need a traverser that can choose between them. The
+    // simple traverser would silently use only the last one.
+    if (!traverser->sibling_slots_supported ()) {
+        std::string why;
+        if (!has_no_sibling_slots (jobspec.resources, why)) {
+            traverser->add_err_message ("jobspec has " + why + ".\n");
+            return fail (ENOTSUP);
+        }
+    }
+
+    // Sibling slots are alternatives filled from one pool of slots, so
+    // they must request the same count.
+    {
+        std::string why;
+        if (!sibling_slot_counts_equal (jobspec.resources, why)) {
+            traverser->add_err_message (why + ".\n");
+            return fail (ENOTSUP);
+        }
+    }
+
+    // RFC 20 requires task slot output for more than one task label.
+    // Reject shapes it cannot be produced for before matching.
+    if (meta.slots_required ()) {
+        std::string why;
+        // TEMPORARY (flux-framework/flux-core#7523): RFC 20 allows a rank
+        // with no task slot (slots: []), but the job shell needs a task on
+        // every rank, so an alternative that no task names cannot be run.
+        if (!slot_alternatives_named (jobspec.resources, meta, why)) {
+            traverser->add_err_message ("jobspec has more than one task slot label: " + why
+                                        + ".\n");
+            return fail (ENOTSUP);
+        }
+        if (!task_slots_supported (jobspec.resources, meta, why)) {
+            traverser->add_err_message ("jobspec has more than one task slot label: " + why
+                                        + ".\n");
+            return fail (ENOTSUP);
+        }
+    }
 
     // If matching without allocation, set alloc_type to prevent allocation in update
     if (op == match_op_t::MATCH_WITHOUT_ALLOCATING

@@ -840,6 +840,265 @@ int dfu_impl_t::remove_subgraph (const std::vector<vtx_t> &roots, std::set<vtx_t
 // DFU Traverser Implementation Update API
 ////////////////////////////////////////////////////////////////////////////////
 
+////////////////////////////////////////////////////////////////////////////////
+// Task Slot Collection
+////////////////////////////////////////////////////////////////////////////////
+
+/* Walk the allocation in the dominant subsystem as upd_dfv () does, and
+ * gather (edge, rank) for every edge with slot membership in this epoch.
+ * Below an exclusive vertex the walk follows every edge, so ranks covers
+ * the whole allocation. Slot members are gathered only below edges that
+ * were selected (path_selected): enforce () stamps slot tokens during
+ * local selection, before an ancestor picks among its children, so a
+ * token below a child the ancestor rejected (e.g. the other socket of an
+ * exclusive node) is not part of the allocation. Levels the jobspec does
+ * not name are never stamped, so an unstamped edge counts as rejected
+ * only if its parent stamped another edge to the same resource type.
+ */
+int dfu_impl_t::collect_slot_members (
+    vtx_t u,
+    int64_t rank,
+    std::set<vtx_t> &visited,
+    std::map<uint64_t, std::vector<std::pair<edg_t, int64_t>>> &members,
+    bool &ambiguous,
+    std::set<int64_t> *ranks,
+    bool mod_trav,
+    bool path_selected)
+{
+    subsystem_t dom = m_match->dom_subsystem ();
+    f_out_edg_iterator_t ei, ei_end;
+    if (!visited.insert (u).second)
+        return 0;
+    // Below a vertex of an exclusive type (e.g. node_exclusive policies),
+    // the match stamps only part of the subtree, so follow every edge
+    // there, as upd_dfv () does.
+    bool mod = modify_traversal (u, mod_trav);
+    // The execution target of a vertex is the rank of its nearest
+    // node-like ancestor (the R_lite writer's gatherer types).
+    const auto &type = (*m_graph)[u].type;
+    if (type == node_rt || type == storage_node_rt) {
+        rank = (*m_graph)[u].rank;
+        if (ranks)
+            ranks->insert (rank);
+    }
+    // Resource types this vertex chose among: it stamped an edge to them
+    std::set<resource_type_t> chosen_types;
+    if (mod && path_selected) {
+        for (tie (ei, ei_end) = out_edges (u, *m_graph); ei != ei_end; ++ei) {
+            if (in_subsystem (*ei, dom)
+                && (*m_graph)[*ei].idata.get_sequence_number () == m_sequence_number)
+                chosen_types.insert ((*m_graph)[target (*ei, *m_graph)].type);
+        }
+    }
+    for (tie (ei, ei_end) = out_edges (u, *m_graph); ei != ei_end; ++ei) {
+        if (!in_subsystem (*ei, dom))
+            continue;
+        const auto &idata = (*m_graph)[*ei].idata;
+        if (stop_explore_best (*ei, mod))
+            continue;
+        bool selected = path_selected
+                        && (idata.get_sequence_number () == m_sequence_number
+                            || !chosen_types.contains ((*m_graph)[target (*ei, *m_graph)].type));
+        if (selected) {
+            if (idata.slot_member_ambiguous (m_sequence_number))
+                ambiguous = true;
+            uint64_t token = idata.get_slot_token (m_sequence_number);
+            if (token != 0)
+                members[token].push_back ({*ei, rank});
+        }
+        if (collect_slot_members (target (*ei, *m_graph),
+                                  rank,
+                                  visited,
+                                  members,
+                                  ambiguous,
+                                  ranks,
+                                  mod,
+                                  selected)
+            < 0)
+            return -1;
+    }
+    return 0;
+}
+
+int dfu_impl_t::collect_slots (vtx_t root,
+                               const jobmeta_t &meta,
+                               std::vector<task_slot_t> &slots,
+                               bool &present,
+                               int64_t &nslots)
+{
+    std::set<vtx_t> visited;
+    std::map<uint64_t, std::vector<std::pair<edg_t, int64_t>>> members;
+    std::map<std::pair<int64_t, resource_type_t>, std::set<int64_t>> used;
+    bool ambiguous = false;
+    bool required = meta.slots_required ();
+    std::set<int64_t> alloc_ranks;
+    const char *why = nullptr;
+
+    slots.clear ();
+    present = false;
+    nslots = 0;
+    // Single-label jobspecs get only nslots: slots are optional there
+    // (RFC 20), and the job shell would restrict tasks to the slot
+    // resources, e.g. for exclusive allocations. Any slot shape counts.
+    if (!required) {
+        std::set<int64_t> ranks;
+        std::set<int64_t> slot_ranks;
+        if (m_slot_capture.epoch != m_sequence_number)
+            return 0;
+        if (collect_slot_members (root, -1, visited, members, ambiguous, &ranks) < 0) {
+            errno = ENOMEM;
+            return -1;
+        }
+        // The ranks a slot occupies: its own rank, or, for a slot that
+        // contains node-like vertices (slot above node), theirs.
+        for (const auto &[token, edges] : members) {
+            for (const auto &[e, r] : edges) {
+                if (r >= 0) {
+                    slot_ranks.insert (r);
+                    continue;
+                }
+                std::set<vtx_t> below;
+                std::map<uint64_t, std::vector<std::pair<edg_t, int64_t>>> unused;
+                bool amb = false;
+                if (collect_slot_members (target (e, *m_graph),
+                                          -1,
+                                          below,
+                                          unused,
+                                          amb,
+                                          &slot_ranks,
+                                          modify_traversal (source (e, *m_graph), false))
+                    < 0) {
+                    errno = ENOMEM;
+                    return -1;
+                }
+            }
+        }
+        // TEMPORARY (flux-framework/flux-core#7523): the job shell needs
+        // a task on every rank of R and uses nslots as the task slot
+        // count. If a rank of the allocation holds no task slot, e.g. the
+        // storage node of a rabbit jobspec, nslots would leave that rank
+        // without a task and the job would fail at shell init. Omit
+        // nslots then, so the shell counts slots from the jobspec as
+        // before. Remove once the shell supports ranks without tasks.
+        ranks.erase (-1);
+        for (auto r : ranks) {
+            if (slot_ranks.find (r) == slot_ranks.end ())
+                return 0;
+        }
+        nslots = static_cast<int64_t> (members.size ());
+        return 0;
+    }
+    if (m_slot_capture.epoch != m_sequence_number) {
+        why = "task slot state does not belong to this match";
+        goto error;
+    }
+    if (collect_slot_members (root, -1, visited, members, ambiguous, &alloc_ranks) < 0) {
+        why = "failed to collect task slot members";
+        goto error;
+    }
+    if (ambiguous) {
+        why = "a resource was selected for more than one task slot";
+        goto error;
+    }
+    if (members.empty ()) {
+        why = "no task slot named by a jobspec task was selected";
+        goto error;
+    }
+    try {
+        for (auto &[token, edges] : members) {
+            const slot_candidate_t *c = m_slot_capture.get (token);
+            if (!c) {
+                why = "unknown task slot candidate";
+                goto error;
+            }
+            if (!c->supported) {
+                why = "task slots must contain only core and gpu resources";
+                goto error;
+            }
+            // The whole slot must be selected, and nothing else with it
+            std::set<edg_t> expected (c->edges.begin (), c->edges.end ());
+            std::set<edg_t> got;
+            int64_t rank = edges.front ().second;
+            for (auto &[e, r] : edges) {
+                if (r != rank || r < 0) {
+                    why = "a task slot spans execution targets or has none";
+                    goto error;
+                }
+                got.insert (e);
+            }
+            if (got != expected) {
+                why = "a task slot was only partially selected";
+                goto error;
+            }
+            task_slot_t ts;
+            ts.rank = rank;
+            ts.label = c->label;
+            ts.count = 1;
+            for (const auto &e : expected) {
+                vtx_t v = target (e, *m_graph);
+                const auto &vt = (*m_graph)[v];
+                if (vt.type != core_rt && vt.type != gpu_rt) {
+                    why = "task slots must contain only core and gpu resources";
+                    goto error;
+                }
+                // Logical ID namespace of R_lite children, as the writer
+                if (vt.id < 0 || !used[{rank, vt.type}].insert (vt.id).second) {
+                    why = "a resource belongs to more than one task slot";
+                    goto error;
+                }
+                ts.ids[vt.type].push_back (vt.id);
+            }
+            if (ts.ids[core_rt].empty ()) {
+                why = "a task slot has no core";
+                goto error;
+            }
+            for (auto &kv : ts.ids)
+                std::sort (kv.second.begin (), kv.second.end ());
+            slots.push_back (std::move (ts));
+        }
+    } catch (std::bad_alloc &) {
+        errno = ENOMEM;
+        slots.clear ();
+        return -1;
+    }
+    // TEMPORARY (flux-framework/flux-core#7523): RFC 20 allows slots: []
+    // for a rank with no task slot, but the job shell needs a task on
+    // every rank. Fail rather than allocate a rank where no task can run.
+    {
+        std::set<int64_t> slot_ranks;
+        for (const auto &ts : slots)
+            slot_ranks.insert (ts.rank);
+        alloc_ranks.erase (-1);
+        for (auto r : alloc_ranks) {
+            if (slot_ranks.find (r) == slot_ranks.end ()) {
+                why =
+                    "a rank of the allocation holds no task slot, which the job shell does "
+                    "not support yet";
+                goto error;
+            }
+        }
+    }
+    // Deterministic order: by rank, then lowest core
+    std::sort (slots.begin (), slots.end (), [] (const task_slot_t &a, const task_slot_t &b) {
+        if (a.rank != b.rank)
+            return a.rank < b.rank;
+        return a.ids.at (core_rt).front () < b.ids.at (core_rt).front ();
+    });
+    present = true;
+    nslots = static_cast<int64_t> (slots.size ());
+    return 0;
+
+error:
+    slots.clear ();
+    m_err_msg += __FUNCTION__;
+    m_err_msg += ": jobspec has more than one task slot label, which requires task slot ";
+    m_err_msg += "output, but ";
+    m_err_msg += why;
+    m_err_msg += ".\n";
+    errno = ENOTSUP;
+    return -1;
+}
+
 int dfu_impl_t::update (vtx_t root, std::shared_ptr<match_writers_t> &writers, jobmeta_t &jobmeta)
 {
     int rc = -1;
@@ -856,6 +1115,26 @@ int dfu_impl_t::update (vtx_t root, std::shared_ptr<match_writers_t> &writers, j
     unsigned int excl = m_graph_db->metadata.v_rt_edges[dom].get_exclusive ();
     bool x = (excl == 0) ? false : true;
     unsigned int needs = m_graph_db->metadata.v_rt_edges[dom].get_needs ();
+    std::vector<task_slot_t> slots;
+    bool slots_present = false;
+    int64_t nslots = 0;
+
+    // Validate task slots before planners are mutated
+    writers->reset_slots ();
+    if (collect_slots (root, jobmeta, slots, slots_present, nslots) < 0)
+        return -1;
+    if (slots_present && writers->emit_slots (slots) < 0) {
+        m_err_msg += __FUNCTION__;
+        m_err_msg += ": emit_slots returned -1.\n";
+        writers->reset_slots ();
+        return -1;
+    }
+    if (writers->emit_nslots (nslots) < 0) {
+        m_err_msg += __FUNCTION__;
+        m_err_msg += ": emit_nslots returned -1.\n";
+        writers->reset_slots ();
+        return -1;
+    }
     m_color.reset ();
 
     bool emit_shadow = modify_traversal (root, false);
@@ -872,6 +1151,20 @@ int dfu_impl_t::update (vtx_t root, std::shared_ptr<match_writers_t> &writers, j
                 m_err_msg += __FUNCTION__;
                 m_err_msg += ": emit_attrs returned -1.\n";
             }
+        }
+        if (slots_present && writers->finish_slots () < 0) {
+            int saved_errno = errno;
+            m_err_msg += __FUNCTION__;
+            m_err_msg += ": task slots disagree with the emitted resources.\n";
+            // Release what this operation allocated: the job did not
+            // exist before update () (callers reject existing jobids).
+            if (jobmeta.alloc_type != jobmeta_t::alloc_type_t::AT_NO_ALLOC
+                && remove (root, jobmeta.jobid) < 0) {
+                m_err_msg += __FUNCTION__;
+                m_err_msg += ": cleanup after task slot failure failed.\n";
+            }
+            errno = saved_errno;
+            return -1;
         }
     }
 
@@ -898,6 +1191,9 @@ int dfu_impl_t::update (vtx_t root,
     subsystem_t dom = m_match->dom_subsystem ();
     bool rsv = (jobmeta.alloc_type == jobmeta_t::alloc_type_t::AT_ALLOC_ORELSE_RESERVE);
 
+    // Replay does not produce task slots: callers restore them from the
+    // input R. Drop any left by a failed operation.
+    writers->reset_slots ();
     tick ();
     if ((rc = reader->update (m_graph_db->resource_graph,
                               m_graph_db->metadata,

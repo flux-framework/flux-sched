@@ -723,13 +723,44 @@ int dfu_impl_t::cnt_slot (const std::vector<Resource> &slot_shape, scoring_api_t
     return qual_num_slots;
 }
 
+const Resource *dfu_impl_t::slot_resource_of (vtx_t u, const std::vector<Resource> &resources)
+{
+    const Resource *slot_resource = nullptr;
+    const Resource *match_resource = nullptr;
+    unsigned int nslots = 0;
+    if (match (u, resources, &slot_resource, &nslots, &match_resource) < 0)
+        return nullptr;
+    return slot_resource;
+}
+
+void dfu_impl_t::register_slot_candidate (const jobmeta_t &meta,
+                                          const Resource &slot,
+                                          eval_egroup_t &egroup)
+{
+    egroup.slot_token = 0;
+    // Slots that no task names are structural: they produce no group
+    if (!meta.is_task_label (slot.label))
+        return;
+    slot_candidate_t c;
+    c.label = slot.label;
+    // Initial support: each slot child is a core or gpu leaf
+    for (const auto &child : slot.with) {
+        if ((child.type != core_rt && child.type != gpu_rt) || !child.with.empty ())
+            c.supported = false;
+    }
+    for (const auto &e : egroup.edges)
+        c.edges.push_back (e.edge);
+    egroup.slot_token = m_slot_capture.add (std::move (c));
+}
+
 int dfu_impl_t::dom_slot (const jobmeta_t &meta,
                           vtx_t u,
                           const std::vector<Resource> &slot_shape,
                           unsigned int nslots,
                           bool pristine,
                           bool *excl,
-                          scoring_api_t &dfu)
+                          scoring_api_t &dfu,
+                          const Resource *slot_resource)
 {
     int rc;
     bool x_inout = true;
@@ -775,8 +806,12 @@ int dfu_impl_t::dom_slot (const jobmeta_t &meta,
         edg_group.exclusive = 1;
         edg_group_vector.push_back (edg_group);
     }
-    for (auto &edg_group : edg_group_vector)
+    // Register candidates only once every group was built successfully
+    for (auto &edg_group : edg_group_vector) {
+        if (slot_resource)
+            register_slot_candidate (meta, *slot_resource, edg_group);
         dfu.add (dom, slot_rt, edg_group);
+    }
 
 done:
     return (qual_num_slots) ? 0 : -1;
@@ -815,7 +850,14 @@ int dfu_impl_t::dom_dfv (const jobmeta_t &meta,
     }
     (*m_graph)[u].idata.colors[dom] = m_color.gray ();
     if (sm == match_kind_t::SLOT_MATCH)
-        dom_slot (meta, u, next, nslots, check_pres, &x_inout, dfu);
+        dom_slot (meta,
+                  u,
+                  next,
+                  nslots,
+                  check_pres,
+                  &x_inout,
+                  dfu,
+                  slot_resource_of (u, resources));
     else
         dom_exp (meta, u, next, check_pres, &x_inout, dfu);
     *excl = x_in;
@@ -1110,6 +1152,13 @@ int dfu_impl_t::enforce (subsystem_t subsystem, scoring_api_t &dfu, bool enforce
                     (*m_graph)[e.edge].idata.set_for_trav_update (e.needs,
                                                                   e.exclusive,
                                                                   m_sequence_number);
+                    // Associate selected task slot members with their
+                    // candidate. This is local selection only: the slot is
+                    // part of the allocation only if its ancestors also
+                    // win, which collect_slots () checks.
+                    if (egroup.slot_token != 0 && subsystem == dom)
+                        (*m_graph)[e.edge].idata.set_slot_member (egroup.slot_token,
+                                                                  m_sequence_number);
                     // we need to resolve unconstrained resources up to the root in the dominant
                     // subsystem
                     if (enforce_unconstrained && subsystem == dom) {
@@ -1212,6 +1261,16 @@ void dfu_impl_t::set_match_cb (std::shared_ptr<dfu_match_cb_t> m)
 void dfu_impl_t::clear_err_message ()
 {
     m_err_msg = "";
+}
+
+bool dfu_impl_t::sibling_slots_supported () const
+{
+    return false;
+}
+
+void dfu_impl_t::add_err_message (const std::string &msg)
+{
+    m_err_msg += msg;
 }
 
 void dfu_impl_t::reset_color ()
@@ -1324,6 +1383,7 @@ int dfu_impl_t::select (std::vector<Jobspec::Resource> &resources,
     subsystem_t dom = m_match->dom_subsystem ();
 
     tick ();
+    m_slot_capture.reset (m_sequence_number);
     m_preorder = 0;
     m_postorder = 0;
     rc = dom_dfv (meta, root, resources, true, &x_in, dfu);
@@ -1390,6 +1450,8 @@ int dfu_impl_t::find (std::shared_ptr<match_writers_t> &writers, const std::stri
     }
 
     tick ();
+    // find emits no task slots; drop any left by a failed operation
+    writers->reset_slots ();
 
     if ((rc = dom_find_dfv (writers, criteria, root, p_overridden, jobid, agfilter)) < 0)
         goto done;

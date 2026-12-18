@@ -395,11 +395,17 @@ static void match_request_cb (flux_t *h, flux_msg_handler_t *w, const flux_msg_t
         goto error;
     }
     if (run_match (ctx, jobid, cmd, js_str, &now, &at, &overhead, R, NULL) < 0) {
-        if (errno != EBUSY && errno != ENODEV)
-            flux_log_error (ctx->h,
-                            "%s: match failed due to match error (id=%jd)",
-                            __FUNCTION__,
-                            (intmax_t)jobid);
+        if (errno != EBUSY && errno != ENODEV) {
+            int saved_errno = errno;
+            flux_log (ctx->h,
+                      LOG_ERR,
+                      "%s: match failed due to match error (id=%jd): %s: %s",
+                      __FUNCTION__,
+                      (intmax_t)jobid,
+                      strerror (saved_errno),
+                      ctx->traverser->err_message ().c_str ());
+            errno = saved_errno;
+        }
         // The resources couldn't be allocated *or reserved*
         // Kicking back to qmanager, remove from tracking
         if (errno == EBUSY) {
@@ -482,11 +488,17 @@ static void match_multi_request_cb (flux_t *h,
             goto error;
         }
         if (run_match (ctx, jobid, cmd, jobspec_str, &now, &at, &overhead, R, NULL) < 0) {
-            if (errno != EBUSY && errno != ENODEV)
-                flux_log_error (ctx->h,
-                                "%s: match failed due to match error (id=%jd)",
-                                __FUNCTION__,
-                                static_cast<intmax_t> (jobid));
+            if (errno != EBUSY && errno != ENODEV) {
+                int saved_errno = errno;
+                flux_log (ctx->h,
+                          LOG_ERR,
+                          "%s: match failed due to match error (id=%jd): %s: %s",
+                          __FUNCTION__,
+                          static_cast<intmax_t> (jobid),
+                          strerror (saved_errno),
+                          ctx->traverser->err_message ().c_str ());
+                errno = saved_errno;
+            }
             // The resources couldn't be allocated *or reserved*
             // Kicking back to qmanager, remove from tracking
             if (errno == EBUSY) {

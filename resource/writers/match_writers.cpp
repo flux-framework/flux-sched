@@ -17,6 +17,7 @@ extern "C" {
 }
 
 #include <new>
+#include <climits>
 #include <cerrno>
 #include <algorithm>
 #include <iterator>
@@ -579,6 +580,12 @@ rlite_match_writers_t::rlite_match_writers_t (const rlite_match_writers_t &w)
     m_reducer = w.m_reducer;
     m_gatherer = w.m_gatherer;
     m_gl_gatherer = w.m_gl_gatherer;
+    m_gl_prop_gatherer = w.m_gl_prop_gatherer;
+    m_slots_present = w.m_slots_present;
+    m_slots_error = w.m_slots_error;
+    m_nslots = w.m_nslots;
+    m_slots = w.m_slots;
+    m_slots_emitted = w.m_slots_emitted;
 }
 
 rlite_match_writers_t &rlite_match_writers_t::operator= (const rlite_match_writers_t &w)
@@ -586,7 +593,110 @@ rlite_match_writers_t &rlite_match_writers_t::operator= (const rlite_match_write
     m_reducer = w.m_reducer;
     m_gatherer = w.m_gatherer;
     m_gl_gatherer = w.m_gl_gatherer;
+    m_gl_prop_gatherer = w.m_gl_prop_gatherer;
+    m_slots_present = w.m_slots_present;
+    m_slots_error = w.m_slots_error;
+    m_nslots = w.m_nslots;
+    m_slots = w.m_slots;
+    m_slots_emitted = w.m_slots_emitted;
     return *this;
+}
+
+void rlite_match_writers_t::reset_slots ()
+{
+    m_slots_present = false;
+    m_slots_error = false;
+    m_nslots = 0;
+    m_slots.clear ();
+    m_slots_emitted.clear ();
+}
+
+bool rlite_match_writers_t::slots_present () const
+{
+    return m_slots_present;
+}
+
+int64_t rlite_match_writers_t::nslots () const
+{
+    return m_nslots;
+}
+
+int rlite_match_writers_t::emit_slots (const std::vector<task_slot_t> &slots)
+{
+    reset_slots ();
+    try {
+        for (const auto &ts : slots) {
+            if (ts.rank < 0 || ts.count <= 0 || ts.label.empty ()) {
+                errno = EINVAL;
+                goto error;
+            }
+            for (const auto &kv : ts.ids) {
+                if (kv.second.empty ()) {
+                    errno = EINVAL;
+                    goto error;
+                }
+                // count MUST divide the number of resources of each type
+                if (static_cast<int64_t> (kv.second.size ()) % ts.count != 0) {
+                    errno = EINVAL;
+                    goto error;
+                }
+            }
+            // nslots is the sum of group counts over all execution targets;
+            // the job shell takes it as an int
+            if (ts.count > INT_MAX - m_nslots) {
+                errno = EOVERFLOW;
+                goto error;
+            }
+            m_nslots += ts.count;
+            task_slot_t copy = ts;
+            for (auto &kv : copy.ids)
+                std::sort (kv.second.begin (), kv.second.end ());
+            m_slots[ts.rank].push_back (std::move (copy));
+        }
+        // A resource SHALL NOT be in more than one group of its rank
+        for (const auto &[rank, groups] : m_slots) {
+            std::map<resource_type_t, std::set<int64_t>> seen;
+            for (const auto &g : groups) {
+                for (const auto &kv : g.ids) {
+                    for (auto id : kv.second) {
+                        if (id < 0 || !seen[kv.first].insert (id).second) {
+                            errno = EINVAL;
+                            goto error;
+                        }
+                    }
+                }
+            }
+        }
+    } catch (std::bad_alloc &) {
+        errno = ENOMEM;
+        goto error;
+    }
+    m_slots_present = true;
+    return 0;
+error: {
+    int saved_errno = errno;
+    reset_slots ();
+    errno = saved_errno;
+}
+    return -1;
+}
+
+int rlite_match_writers_t::finish_slots ()
+{
+    if (!m_slots_present)
+        return 0;
+    if (m_slots_error) {
+        errno = EPROTO;
+        return -1;
+    }
+    // Every rank with groups must have been emitted as an execution target
+    for (const auto &kv : m_slots) {
+        if (m_slots_emitted.find (kv.first) == m_slots_emitted.end ()) {
+            errno = EPROTO;
+            return -1;
+        }
+    }
+    return 0;
 }
 
 rlite_match_writers_t::~rlite_match_writers_t ()
@@ -607,6 +717,7 @@ int rlite_match_writers_t::emit_json (json_t **o, json_t **aux)
     json_t *props = nullptr;
 
     if (m_gl_gatherer.empty ()) {
+        reset_slots ();
         errno = EINVAL;
         rc = -1;
         goto ret;
@@ -636,6 +747,7 @@ int rlite_match_writers_t::emit_json (json_t **o, json_t **aux)
             json_decref (host_array);
         if (props)
             json_decref (props);
+        reset_slots ();
         errno = saved_errno;
         goto ret;
     }
@@ -643,6 +755,8 @@ int rlite_match_writers_t::emit_json (json_t **o, json_t **aux)
     m_gl_gatherer.clear ();
 
     m_gl_prop_gatherer.clear ();
+
+    reset_slots ();
 
     if ((rc = json_array_size (rlite_array)) != 0) {
         *o = rlite_array;
@@ -783,22 +897,144 @@ ret:
     return rc;
 }
 
+/* Encode the slot groups of rank as a JSON array, check that their
+ * resources are among the children gathered for the rank, and return the
+ * encoding, which is also the slots part of the gatherer key. Groups are
+ * ordered by lowest core id (groups without cores last, by label), so
+ * equivalent ranks get equal signatures.
+ */
+int rlite_match_writers_t::get_gatherer_slots (int64_t rank, std::string &slots)
+{
+    int rc = -1;
+    int saved_errno;
+    json_t *array = NULL;
+    char *dump = NULL;
+    std::vector<const task_slot_t *> groups;
+    // Children of each type, built once for all groups of the rank
+    std::map<resource_type_t, std::set<int64_t>> children;
+    auto it = m_slots.find (rank);
+
+    if (!(array = json_array ())) {
+        errno = ENOMEM;
+        goto ret;
+    }
+    if (it != m_slots.end ()) {
+        for (const auto &g : it->second)
+            groups.push_back (&g);
+    }
+    std::sort (groups.begin (), groups.end (), [] (const task_slot_t *a, const task_slot_t *b) {
+        auto ac = a->ids.find (core_rt);
+        auto bc = b->ids.find (core_rt);
+        bool ah = ac != a->ids.end ();
+        bool bh = bc != b->ids.end ();
+        if (ah != bh)
+            return ah;
+        if (ah && ac->second.front () != bc->second.front ())
+            return ac->second.front () < bc->second.front ();
+        return a->label < b->label;
+    });
+    for (const auto *g : groups) {
+        json_t *o = NULL;
+        if (!(o = json_pack ("{s:s s:I}",
+                             "label",
+                             g->label.c_str (),
+                             "count",
+                             (json_int_t)g->count))
+            || json_array_append_new (array, o) < 0) {
+            json_decref (o);
+            errno = ENOMEM;
+            goto ret;
+        }
+        // core first, then gpu, then any other type
+        std::vector<resource_type_t> types;
+        if (g->ids.find (core_rt) != g->ids.end ())
+            types.push_back (core_rt);
+        if (g->ids.find (gpu_rt) != g->ids.end ())
+            types.push_back (gpu_rt);
+        for (const auto &kv : g->ids) {
+            if (kv.first != core_rt && kv.first != gpu_rt)
+                types.push_back (kv.first);
+        }
+        for (const auto &type : types) {
+            const auto &ids = g->ids.at (type);
+            std::stringstream ss;
+            json_t *v = NULL;
+            // Group resources SHALL be in children
+            auto ch = children.find (type);
+            if (ch == children.end ()) {
+                auto red = m_reducer.find (type);
+                if (red == m_reducer.end ()) {
+                    m_slots_error = true;
+                    errno = EPROTO;
+                    goto ret;
+                }
+                ch = children
+                         .emplace (type,
+                                   std::set<int64_t> (red->second.begin (), red->second.end ()))
+                         .first;
+            }
+            for (auto id : ids) {
+                if (ch->second.find (id) == ch->second.end ()) {
+                    m_slots_error = true;
+                    errno = EPROTO;
+                    goto ret;
+                }
+            }
+            if (compress_ids (ss, ids) < 0)
+                goto ret;
+            if (!(v = json_string (ss.str ().c_str ()))
+                || json_object_set_new (o, type.c_str (), v) < 0) {
+                errno = ENOMEM;
+                goto ret;
+            }
+        }
+    }
+    if (!(dump = json_dumps (array, JSON_COMPACT))) {
+        errno = ENOMEM;
+        goto ret;
+    }
+    slots = dump;
+    m_slots_emitted.insert (rank);
+    rc = 0;
+ret:
+    saved_errno = errno;
+    free (dump);
+    json_decref (array);
+    errno = saved_errno;
+    return rc;
+}
+
 int rlite_match_writers_t::emit_gatherer (const resource_graph_t &g, const vtx_t &u)
 {
     int rc = 0;
     std::string children;
+    std::string slots;
 
     try {
         if (!m_reducer_set ())
             goto ret;
 
+        // Before get_gatherer_children () consumes the reducer
+        if (m_slots_present) {
+            if (m_slots_emitted.find (g[u].rank) != m_slots_emitted.end ()) {
+                // a rank must be one execution target
+                m_slots_error = true;
+                errno = EPROTO;
+                rc = -1;
+                goto ret;
+            }
+            if ((rc = get_gatherer_slots (g[u].rank, slots)) < 0)
+                goto ret;
+        }
+
         if ((rc = get_gatherer_children (children)) < 0)
             goto ret;
 
-        if (m_gl_gatherer.find (children) == m_gl_gatherer.end ())
-            m_gl_gatherer[children] = std::vector<rank_host_t> ();
+        auto key = std::make_pair (children, slots);
+        if (m_gl_gatherer.find (key) == m_gl_gatherer.end ())
+            m_gl_gatherer[key] = std::vector<rank_host_t> ();
 
-        m_gl_gatherer[children].push_back ({g[u].rank, g[u].name});
+        m_gl_gatherer[key].push_back ({g[u].rank, g[u].name});
 
         // emit properties
         for (auto &kv : g[u].properties) {
@@ -868,7 +1104,7 @@ int rlite_match_writers_t::fill (json_t *rlite_array, json_t *host_array, json_t
             errno = EINVAL;
             goto ret;
         }
-        if (!(cobj = json_loads (kv.first.c_str (), 0, &err))) {
+        if (!(cobj = json_loads (kv.first.first.c_str (), 0, &err))) {
             json_decref (robj);
             rc = -1;
             errno = ENOMEM;
@@ -878,6 +1114,20 @@ int rlite_match_writers_t::fill (json_t *rlite_array, json_t *host_array, json_t
             json_decref (robj);
             errno = EINVAL;
             goto ret;
+        }
+        if (!kv.first.second.empty ()) {
+            json_t *sobj = NULL;
+            if (!(sobj = json_loads (kv.first.second.c_str (), 0, &err))) {
+                json_decref (robj);
+                rc = -1;
+                errno = ENOMEM;
+                goto ret;
+            }
+            if ((rc = json_object_set_new (robj, "slots", sobj)) < 0) {
+                json_decref (robj);
+                errno = EINVAL;
+                goto ret;
+            }
         }
         if ((rc = json_array_append_new (rlite_array, robj)) < 0) {
             errno = EINVAL;
@@ -976,18 +1226,47 @@ ret:
     return rc;
 }
 
+/* Return the nslots to write. With slot groups, it is the sum of their
+ * counts, and a count supplied by emit_nslots () must agree with it.
+ * Without groups, it is the supplied count. 0 means none.
+ */
+static int writer_nslots (bool slots_present, int64_t group_nslots, int64_t nslots, int64_t &out)
+{
+    if (slots_present) {
+        if (nslots != 0 && nslots != group_nslots) {
+            errno = EPROTO;
+            return -1;
+        }
+        out = group_nslots;
+        return 0;
+    }
+    out = nslots;
+    return 0;
+}
+
 int rv1_match_writers_t::emit_json (json_t **j_o, json_t **aux)
 {
     int rc = 0;
     int saved_errno;
+    bool slots_present = false;
+    int64_t nslots = 0;
     json_t *o = NULL;
     json_t *rlite_o = NULL;
     json_t *rlite_aux_o = nullptr;
     json_t *jgf_o = NULL;
     json_t *attrs_o = NULL;
 
-    if (rlite.empty () || get_jgf ().empty ())
+    if (rlite.empty () || get_jgf ().empty ()) {
+        reset_slots ();
         goto ret;
+    }
+    // Read before rlite.emit_json () resets the slot state
+    slots_present = rlite.slots_present ();
+    if ((rc = writer_nslots (slots_present, rlite.nslots (), m_nslots, nslots)) < 0) {
+        reset_slots ();
+        goto ret;
+    }
+    m_nslots = 0;
     if ((rc = rlite.emit_json (&rlite_o, &rlite_aux_o)) < 0)
         goto ret;
     if ((rc = get_jgf ().emit_json (&jgf_o)) < 0) {
@@ -1045,6 +1324,15 @@ int rv1_match_writers_t::emit_json (json_t **j_o, json_t **aux)
     }
 
     json_decref (rlite_aux_o);
+
+    if (nslots > 0
+        && json_object_set_new (json_object_get (o, "execution"), "nslots", json_integer (nslots))
+               < 0) {
+        json_decref (o);
+        rc = -1;
+        errno = ENOMEM;
+        goto ret;
+    }
 
     if (!m_attrs.empty ()) {
         if ((rc = attrs_json (&attrs_o)) < 0) {
@@ -1128,6 +1416,32 @@ int rv1_match_writers_t::emit_attrs (const std::string &k, const std::string &v)
     return 0;
 }
 
+int rv1_match_writers_t::emit_slots (const std::vector<task_slot_t> &slots)
+{
+    return rlite.emit_slots (slots);
+}
+
+int rv1_match_writers_t::finish_slots ()
+{
+    return rlite.finish_slots ();
+}
+
+void rv1_match_writers_t::reset_slots ()
+{
+    rlite.reset_slots ();
+    m_nslots = 0;
+}
+
+int rv1_match_writers_t::emit_nslots (int64_t nslots)
+{
+    if (nslots < 0 || nslots > INT_MAX) {
+        errno = EINVAL;
+        return -1;
+    }
+    m_nslots = nslots;
+    return 0;
+}
+
 jgf_match_writers_t &rv1_match_writers_t::get_jgf ()
 {
     return jgf_writer;
@@ -1147,9 +1461,20 @@ int rv1_nosched_match_writers_t::emit_json (json_t **j_o, json_t **aux)
     int rc = 0;
     json_t *rlite_o = NULL;
     json_t *rlite_aux_o = nullptr;
+    bool slots_present = false;
+    int64_t nslots = 0;
 
-    if (rlite.empty ())
+    if (rlite.empty ()) {
+        reset_slots ();
         goto ret;
+    }
+    // Read before rlite.emit_json () resets the slot state
+    slots_present = rlite.slots_present ();
+    if ((rc = writer_nslots (slots_present, rlite.nslots (), m_nslots, nslots)) < 0) {
+        reset_slots ();
+        goto ret;
+    }
+    m_nslots = 0;
     if ((rc = rlite.emit_json (&rlite_o, &rlite_aux_o)) < 0)
         goto ret;
     if (json_object_get (rlite_aux_o, "properties")) {
@@ -1196,6 +1521,18 @@ int rv1_nosched_match_writers_t::emit_json (json_t **j_o, json_t **aux)
 
     json_decref (rlite_aux_o);
 
+    if (nslots > 0
+        && json_object_set_new (json_object_get (*j_o, "execution"),
+                                "nslots",
+                                json_integer (nslots))
+               < 0) {
+        json_decref (*j_o);
+        *j_o = NULL;
+        rc = -1;
+        errno = ENOMEM;
+        goto ret;
+    }
+
 ret:
     return rc;
 }
@@ -1234,6 +1571,32 @@ int rv1_nosched_match_writers_t::emit_vtx (const std::string &prefix,
                                            bool excl_parent)
 {
     return rlite.emit_vtx (prefix, g, u, needs, agfilter_data, exclusive, excl_parent);
+}
+
+int rv1_nosched_match_writers_t::emit_slots (const std::vector<task_slot_t> &slots)
+{
+    return rlite.emit_slots (slots);
+}
+
+int rv1_nosched_match_writers_t::finish_slots ()
+{
+    return rlite.finish_slots ();
+}
+
+void rv1_nosched_match_writers_t::reset_slots ()
+{
+    rlite.reset_slots ();
+    m_nslots = 0;
+}
+
+int rv1_nosched_match_writers_t::emit_nslots (int64_t nslots)
+{
+    if (nslots < 0 || nslots > INT_MAX) {
+        errno = EINVAL;
+        return -1;
+    }
+    m_nslots = nslots;
+    return 0;
 }
 
 int rv1_nosched_match_writers_t::emit_tm (int64_t start_tm, int64_t end_tm)

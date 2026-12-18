@@ -55,3 +55,21 @@ catch_discover_tests(by_jobid_index_test
   TEST_PREFIX "resource traversers by_jobid_index_test: "
   DISCOVERY_MODE PRE_TEST
   )
+
+add_executable(slot_capture_test
+  ${CMAKE_CURRENT_SOURCE_DIR}/slot_capture_test.cpp
+  )
+target_link_libraries(slot_capture_test PRIVATE resource Catch2::Catch2WithMain)
+target_include_directories(slot_capture_test PRIVATE
+  ${CMAKE_SOURCE_DIR}
+  ${CMAKE_SOURCE_DIR}/resource
+  )
+target_compile_definitions(slot_capture_test PRIVATE
+  CATCH_CONFIG_FAST_COMPILE=1
+  )
+add_sanitizers(slot_capture_test)
+# See the jobmeta_test note above about PRE_TEST discovery.
+catch_discover_tests(slot_capture_test
+  TEST_PREFIX "resource traversers slot_capture_test: "
+  DISCOVERY_MODE PRE_TEST
+  )

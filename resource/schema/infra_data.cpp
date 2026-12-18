@@ -163,6 +163,9 @@ void relation_infra_t::scrub ()
     m_needs = 0;
     m_sequence_number = 0;
     m_exclusive = 0;
+    m_slot_token = 0;
+    m_slot_epoch = 0;
+    m_slot_ambiguous = false;
 }
 
 void relation_infra_t::set_for_trav_update (uint64_t needs, int exclusive, uint64_t sequence_number)
@@ -195,6 +198,30 @@ uint64_t relation_infra_t::get_weight () const
 void relation_infra_t::set_weight (uint64_t weight)
 {
     m_weight = weight;
+}
+
+int relation_infra_t::set_slot_member (uint64_t token, uint64_t epoch)
+{
+    if (m_slot_epoch == epoch && m_slot_token != 0) {
+        if (m_slot_token == token)
+            return 0;
+        m_slot_ambiguous = true;
+        return -1;
+    }
+    m_slot_token = token;
+    m_slot_epoch = epoch;
+    m_slot_ambiguous = false;
+    return 0;
+}
+
+uint64_t relation_infra_t::get_slot_token (uint64_t epoch) const
+{
+    return (m_slot_epoch == epoch) ? m_slot_token : 0;
+}
+
+bool relation_infra_t::slot_member_ambiguous (uint64_t epoch) const
+{
+    return m_slot_epoch == epoch && m_slot_ambiguous;
 }
 
 }  // namespace resource_model

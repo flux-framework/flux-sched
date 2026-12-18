@@ -68,11 +68,30 @@ class relation_infra_t : public infra_base_t {
     uint64_t get_weight () const;
     void set_weight (uint64_t);
 
+    /*! Task slot membership of this edge, kept separately from the
+     *  traversal update fields above so that restamping an edge for the
+     *  update traversal does not erase it.
+     *
+     *  \param token     attempt-local slot candidate token (nonzero)
+     *  \param epoch     traversal sequence number of the attempt
+     *  \return          0 on success; -1 if the edge already belongs to a
+     *                   different slot candidate in the same epoch, in
+     *                   which case the membership is marked ambiguous.
+     */
+    int set_slot_member (uint64_t token, uint64_t epoch);
+    //! Slot candidate token if a member in epoch, else 0
+    uint64_t get_slot_token (uint64_t epoch) const;
+    //! True if membership in epoch is ambiguous
+    bool slot_member_ambiguous (uint64_t epoch) const;
+
    private:
     uint64_t m_needs = 0;
     uint64_t m_sequence_number = 0;
     uint64_t m_weight = std::numeric_limits<uint64_t>::max ();
     int m_exclusive = 0;
+    uint64_t m_slot_token = 0;
+    uint64_t m_slot_epoch = 0;
+    bool m_slot_ambiguous = false;
 };
 
 }  // namespace resource_model

@@ -26,6 +26,7 @@ extern "C" {
 #include "resource/reapi/bindings/c++/reapi_cli.hpp"
 #include "resource/readers/resource_reader_factory.hpp"
 #include "resource/config/system_defaults.hpp"
+#include "resource/writers/rfc20_slots.hpp"
 
 namespace Flux {
 namespace resource_model {
@@ -250,6 +251,8 @@ int reapi_cli_t::update_allocate (void *h,
     json_t *scheduling = nullptr;
     int version = 0;
     double tstart = 0.0, expiration = 0.0;
+    replay_slots_t slots;
+    std::string slots_err;
 
     if (!rq || R.empty ()) {
         errno = EINVAL;
@@ -266,6 +269,12 @@ int reapi_cli_t::update_allocate (void *h,
         m_err_msg += __FUNCTION__;
         m_err_msg += ": ERROR: failed to parse R string\n";
         errno = EINVAL;
+        goto out;
+    }
+    // Validate RFC 20 slots before any resources are updated
+    if (replay_slots_parse (o, slots, slots_err) < 0) {
+        m_err_msg += __FUNCTION__;
+        m_err_msg += ": ERROR: " + slots_err + "\n";
         goto out;
     }
 
@@ -359,9 +368,15 @@ int reapi_cli_t::update_allocate (void *h,
             m_err_msg += __FUNCTION__;
             m_err_msg += ": ERROR: writer emit failed\n";
             rc = -1;
-            goto out;
+            goto cleanup;
         }
-        R_out = oss.str ();
+        // Keep the task placement of the replayed R
+        if (replay_slots_apply (slots, R, oss.str (), R_out, slots_err) < 0) {
+            m_err_msg += __FUNCTION__;
+            m_err_msg += ": ERROR: " + slots_err + "\n";
+            rc = -1;
+            goto cleanup;
+        }
     }
 
     gettimeofday (&et, NULL);
@@ -383,6 +398,20 @@ int reapi_cli_t::update_allocate (void *h,
 out:
     json_decref (o);
     return rc;
+
+cleanup:
+    // The replayed allocation was added to the graph but cannot be
+    // reported: release it so the resources remain usable.
+    {
+        int saved_errno = errno;
+        if (rq->traverser->remove ((int64_t)jobid) < 0) {
+            m_err_msg += __FUNCTION__;
+            m_err_msg += ": ERROR: cleanup of replayed allocation failed\n";
+        }
+        errno = saved_errno;
+    }
+    json_decref (o);
+    return -1;
 }
 
 int reapi_cli_t::add_subgraph (void *h, const std::string &R_subgraph)

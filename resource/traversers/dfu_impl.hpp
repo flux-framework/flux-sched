@@ -15,6 +15,8 @@
 #include <cstdint>
 #include <cmath>
 #include <memory>
+#include <set>
+#include <vector>
 #include "resource/libjobspec/jobspec.hpp"
 #include "resource/config/system_defaults.hpp"
 #include "resource/schema/resource_data.hpp"
@@ -49,6 +51,9 @@ struct jobmeta_t {
     int64_t now = -1;
     int64_t duration = SYSTEM_DEFAULT_DURATION;  // will need config ultimately
     std::shared_ptr<Jobspec::Constraint> constraint;
+    //! Distinct task slot labels (jobspec tasks[].slot); read-only while
+    //! matching. Slots whose label is not here are structural.
+    std::set<std::string> task_labels;
 
     bool is_queue_set () const
     {
@@ -104,12 +109,66 @@ struct jobmeta_t {
             m_queue_set = true;
         }
         constraint = jobspec.attributes.system.constraint;
+        task_labels.clear ();
+        for (const auto &task : jobspec.tasks) {
+            if (!task.slot.empty ())
+                task_labels.insert (task.slot);
+        }
         return 0;
+    }
+
+    /*! True if a slot with label is named by a jobspec task.
+     */
+    bool is_task_label (const std::string &label) const
+    {
+        return task_labels.find (label) != task_labels.end ();
+    }
+
+    /*! RFC 20: the scheduler MUST emit slots if the jobspec has more than
+     *  one task slot label. Only this case emits slots for now.
+     */
+    bool slots_required () const
+    {
+        return task_labels.size () > 1;
     }
 
    protected:
     bool m_queue_set = false;
     std::string m_queue = "";
+};
+
+/*! A task slot candidate created by dom_slot () within one matching
+ *  attempt. Its token is the index + 1 into the attempt's candidate
+ *  vector; tokens are only valid together with the attempt epoch
+ *  (traversal sequence number).
+ */
+struct slot_candidate_t {
+    std::string label;         //!< task label (jobspec tasks[].slot)
+    std::vector<edg_t> edges;  //!< expected member edges (slot children)
+    bool supported = true;     //!< shape supported for slot output
+};
+
+/*! Attempt-local registry of task slot candidates.
+ */
+struct slot_capture_t {
+    uint64_t epoch = 0;
+    std::vector<slot_candidate_t> candidates;
+    void reset (uint64_t e)
+    {
+        epoch = e;
+        candidates.clear ();
+    }
+    uint64_t add (slot_candidate_t &&c)
+    {
+        candidates.push_back (std::move (c));
+        return candidates.size ();
+    }
+    const slot_candidate_t *get (uint64_t token) const
+    {
+        if (token == 0 || token > candidates.size ())
+            return nullptr;
+        return &candidates[token - 1];
+    }
 };
 
 /*! implementation class of dfu_traverser_t
@@ -137,6 +196,13 @@ class dfu_impl_t {
     void set_graph_db (std::shared_ptr<resource_graph_db_t> db);
     void set_match_cb (std::shared_ptr<dfu_match_cb_t> m);
     void clear_err_message ();
+    void add_err_message (const std::string &msg);
+    /*! True if the traverser can match a jobspec with sibling slot
+     *  resources (several slots in one with list). The simple traverser
+     *  cannot: it would use only the last sibling. The flexible traverser
+     *  treats them as OR alternatives.
+     */
+    virtual bool sibling_slots_supported () const;
     void reset_color ();
     int reset_exclusive_resource_types (const std::set<resource_type_t> &x_types);
 
@@ -531,7 +597,14 @@ class dfu_impl_t {
                           unsigned int nslots,
                           bool pristine,
                           bool *excl,
-                          scoring_api_t &dfu);
+                          scoring_api_t &dfu,
+                          const Jobspec::Resource *slot_resource);
+    /*! Return the slot jobspec resource matched at u, if the traverser
+     *  matches a single slot resource there; nullptr otherwise.
+     */
+    virtual const Jobspec::Resource *slot_resource_of (
+        vtx_t u,
+        const std::vector<Jobspec::Resource> &resources);
     int dom_exp (const jobmeta_t &meta,
                  vtx_t u,
                  const std::vector<Jobspec::Resource> &resources,
@@ -556,6 +629,32 @@ class dfu_impl_t {
                       subsystem_t aux,
                       const vtx_predicates_override_t &p);
 
+    /*! Register a task slot candidate for an edge group built by
+     *  dom_slot (). Sets egroup.slot_token for task-named slots.
+     */
+    void register_slot_candidate (const jobmeta_t &meta,
+                                  const Jobspec::Resource &slot,
+                                  eval_egroup_t &egroup);
+    /*! Collect the task slots selected in the current epoch. nslots is
+     *  set to their number for every allocation (RFC 20). If slots are
+     *  required, also validate them and fill slots, and set present;
+     *  otherwise slots is left empty and present is false.
+     *  Returns 0 on success; -1 with errno and m_err_msg set if slots are
+     *  required but cannot be produced.
+     */
+    int collect_slots (vtx_t root,
+                       const jobmeta_t &meta,
+                       std::vector<task_slot_t> &slots,
+                       bool &present,
+                       int64_t &nslots);
+    int collect_slot_members (vtx_t u,
+                              int64_t rank,
+                              std::set<vtx_t> &visited,
+                              std::map<uint64_t, std::vector<std::pair<edg_t, int64_t>>> &members,
+                              bool &ambiguous,
+                              std::set<int64_t> *ranks = nullptr,
+                              bool mod_trav = false,
+                              bool path_selected = true);
     int has_root (vtx_t root,
                   std::vector<Jobspec::Resource> &resources,
                   scoring_api_t &dfu,
@@ -686,6 +785,7 @@ class dfu_impl_t {
     std::shared_ptr<dfu_match_cb_t> m_match = nullptr;
     expr_eval_api_t m_expr_eval;
     std::string m_err_msg = "";
+    slot_capture_t m_slot_capture;
 };  // the end of class dfu_impl_t
 
 template<class lookup_t>

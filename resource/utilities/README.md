@@ -711,6 +711,103 @@ are supported by the `flexible` traverser.
 | Use case | Same-level alternatives | Different hierarchy prefixes, Exclusive Same-level alternatives |
 | Nesting support | No | Yes |
 
+### Task Slots in R (RFC 20)
+
+When the alternatives carry different task slot labels, each label can name a
+different task in the jobspec, so the job runs the command of whichever
+alternative Fluxion chose. To tell the job shell which alternative was chosen,
+the RV1 match formats (`rv1`, `rv1_nosched` and `rv1_shorthand`) write RFC 20
+task slots into R:
+
+- `execution.nslots`, the number of task slots allocated, is written for
+  every allocation.
+- Each `R_lite` entry gets a `slots` array only when the jobspec's tasks name
+  more than one slot label. Each group gives the label, the number of slots,
+  and the cores and gpus of those slots.
+
+For example, with the following jobspec the flexible traverser picks
+`gpu_opt` when GPUs are free and `cpu_opt` otherwise:
+
+```yaml
+version: 9999
+resources:
+  - type: node
+    count: 1
+    with:
+      - type: xor_slot
+        count: 2
+        label: gpu_opt
+        with:
+          - type: core
+            count: 2
+          - type: gpu
+            count: 1
+      - type: xor_slot
+        count: 2
+        label: cpu_opt
+        with:
+          - type: core
+            count: 2
+tasks:
+  - command: [ "app" ]
+    slot: gpu_opt
+    count:
+      per_slot: 2
+  - command: [ "app2" ]
+    slot: cpu_opt
+    count:
+      per_slot: 1
+attributes:
+  system:
+    duration: 3600
+```
+
+When it picks `gpu_opt`, the `execution` section of R is:
+
+```json
+{
+  "R_lite": [
+    {
+      "rank": "1",
+      "children": {"core": "12-15", "gpu": "2-3"},
+      "slots": [
+        {"label": "gpu_opt", "count": 1, "core": "12-13", "gpu": "2"},
+        {"label": "gpu_opt", "count": 1, "core": "14-15", "gpu": "3"}
+      ]
+    }
+  ],
+  "nodelist": ["node1"],
+  "starttime": 0,
+  "expiration": 3600,
+  "nslots": 2
+}
+```
+
+When R is replayed, for example after the scheduler is reloaded, its `slots`
+and `nslots` are kept as written.
+
+Some jobspecs are rejected before matching because their task slots can't be
+expressed in R, or the job shell can't run them yet:
+
+- Sibling slots need the `flexible` traverser. The default traverser rejects
+  them instead of silently using only the last sibling.
+- Sibling slots must request the same count, since they are filled from one
+  pool of slots.
+- When the tasks name more than one slot label:
+  - A task slot may contain only `core` and `gpu` resources, so a task slot
+    that contains a node or socket is rejected.
+  - Every alternative must be named by a task.
+
+These limits come from the job shell, not RFC 20, and are temporary
+(flux-framework/flux-core#7523). RFC 20 allows a rank that holds no task slot
+(`slots: []`), but the job shell needs a task on every rank:
+
+- An alternative that no task names is rejected, as above.
+- A match fails if a rank of the allocation would hold no task slot.
+- For a jobspec with one task label, `nslots` is left out when a rank holds
+  no task slot, such as the storage rank of a rabbit allocation. The shell
+  then counts slots from the jobspec as before.
+
 ## Limitations of Depth-First and Up (DFU) Traversal
 
 You can implement a wide range of resource selection policy classes using the
