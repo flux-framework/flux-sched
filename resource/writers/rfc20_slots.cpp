@@ -101,12 +101,10 @@ int replay_slots_parse (json_t *R, replay_slots_t &rs, std::string &err)
                 json_t *count = json_object_get (group, "count");
                 const char *key;
                 json_t *val;
-                replay_slots_t::group_t ts;
                 if (!json_is_object (group) || !label || !json_is_integer (count)
                     || json_integer_value (count) <= 0)
                     return fail (err, "group needs a label and a count > 0");
-                ts.label = label;
-                ts.count = json_integer_value (count);
+                int64_t group_count = json_integer_value (count);
                 json_object_foreach (group, key, val) {
                     std::string k = key;
                     if (k == "label" || k == "count")
@@ -122,17 +120,13 @@ int replay_slots_parse (json_t *R, replay_slots_t &rs, std::string &err)
                         if (!used[t].insert (id).second)
                             return fail (err, "resource in more than one group");
                     }
-                    if (static_cast<int64_t> (v.size ()) % ts.count != 0)
+                    if (static_cast<int64_t> (v.size ()) % group_count != 0)
                         return fail (err, "count must divide the resources of a group");
-                    ts.ids[t] = std::move (v);
                 }
-                for (auto r : ranks) {
-                    if (ts.count > INT_MAX - total)
-                        return fail (err, "too many slots");
-                    total += ts.count;
-                    ts.rank = r;
-                    rs.groups.push_back (ts);
-                }
+                // An entry's groups are on each of its ranks
+                if (group_count > (INT_MAX - total) / static_cast<int64_t> (ranks.size ()))
+                    return fail (err, "too many slots");
+                total += group_count * static_cast<int64_t> (ranks.size ());
             }
         }
     } catch (std::bad_alloc &) {
@@ -153,8 +147,6 @@ int replay_slots_parse (json_t *R, replay_slots_t &rs, std::string &err)
     } else {
         rs.nslots = total;
     }
-    if (!rs.present)
-        rs.groups.clear ();
     return 0;
 }
 

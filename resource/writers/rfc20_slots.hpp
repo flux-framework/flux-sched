@@ -33,16 +33,9 @@ struct replay_slots_t {
     bool present = false;     //!< R_lite entries have slots
     bool has_nslots = false;  //!< execution.nslots is present
     int64_t nslots = 0;       //!< total task slots
-    //! one record per (rank, group). Types are kept as strings, so that
-    //! parsing never interns resource types that are not in the graph.
-    struct group_t {
-        int64_t rank = -1;
-        std::string label;
-        int64_t count = 1;
-        std::map<std::string, std::vector<int64_t>> ids;
-    };
-    std::vector<group_t> groups;
-    //! allocated children of each rank from the R_lite entries
+    //! allocated children of each rank from the R_lite entries. Types
+    //! are kept as strings, so that parsing never interns resource types
+    //! that are not in the graph.
     std::map<int64_t, std::map<std::string, std::set<int64_t>>> children;
 };
 
