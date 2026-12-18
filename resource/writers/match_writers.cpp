@@ -910,6 +910,8 @@ int rlite_match_writers_t::get_gatherer_slots (int64_t rank, std::string &slots)
     json_t *array = NULL;
     char *dump = NULL;
     std::vector<const task_slot_t *> groups;
+    // Children of each type, built once for all groups of the rank
+    std::map<resource_type_t, std::set<int64_t>> children;
     auto it = m_slots.find (rank);
 
     if (!(array = json_array ())) {
@@ -958,15 +960,21 @@ int rlite_match_writers_t::get_gatherer_slots (int64_t rank, std::string &slots)
             std::stringstream ss;
             json_t *v = NULL;
             // Group resources SHALL be in children
-            auto red = m_reducer.find (type);
-            if (red == m_reducer.end ()) {
-                m_slots_error = true;
-                errno = EPROTO;
-                goto ret;
+            auto ch = children.find (type);
+            if (ch == children.end ()) {
+                auto red = m_reducer.find (type);
+                if (red == m_reducer.end ()) {
+                    m_slots_error = true;
+                    errno = EPROTO;
+                    goto ret;
+                }
+                ch = children
+                         .emplace (type,
+                                   std::set<int64_t> (red->second.begin (), red->second.end ()))
+                         .first;
             }
-            std::set<int64_t> children (red->second.begin (), red->second.end ());
             for (auto id : ids) {
-                if (children.find (id) == children.end ()) {
+                if (ch->second.find (id) == ch->second.end ()) {
                     m_slots_error = true;
                     errno = EPROTO;
                     goto ret;
