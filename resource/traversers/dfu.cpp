@@ -172,6 +172,9 @@ int dfu_traverser_t::schedule (Jobspec::Jobspec &jobspec,
         // try one second ahead first. The loop below walks the points where
         // availability changes, and a planner with nothing on it has no
         // such point, so on a free graph the loop alone would find no time.
+        //
+        // Nothing new can be placed on the reserved resources while the
+        // job waits; preemptible jobs (planned) will fill that window.
         meta.alloc_type = jobmeta_t::alloc_type_t::AT_ALLOC_ORELSE_RESERVE;
         meta.at = meta.at + 1;
         if ((rc = traverser->select (jobspec.resources, root, meta, x)) == 0) {
@@ -428,6 +431,8 @@ int dfu_traverser_t::run (Jobspec::Jobspec &jobspec,
     // A deferred allocate is a plain allocate whose start is advanced to the
     // time the jobspec asks for. Resources busy at that time refuse the match
     // like an allocate would; there is no reservation fallback.
+    // Until that start the resources are committed but unused, like a
+    // reserve only match; preemptible jobs (planned) will fill the window.
     if (op == match_op_t::MATCH_DEFERRED_ALLOCATE) {
         auto it = jobspec.attributes.system.optional.find ("deferred_start");
         if (it != jobspec.attributes.system.optional.end ()) {
