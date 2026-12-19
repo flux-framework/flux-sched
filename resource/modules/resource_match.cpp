@@ -521,6 +521,7 @@ static int unpack_resources (json_t *resobj,
                          &jgf)
             < 0)
             goto inval;
+        jgf = fluxion_scheduling (jgf);
         // RFC 20 states that end == 0.0 means "unset". Set to max_clock if so:
         if (end == 0.)
             end = max_clock;
@@ -1387,6 +1388,7 @@ static int parse_R (std::shared_ptr<resource_ctx_t> &ctx,
         flux_log (ctx->h, LOG_ERR, "%s: json_unpack: %s", __FUNCTION__, error.text);
         goto freemem_out;
     }
+    graph = fluxion_scheduling (graph);
     // RFC 20 states: "An expiration of 0. SHALL be interpreted as "unset",
     // therefore if expiration is 0 set it to int64_t::max:
     if (expiration == 0.)

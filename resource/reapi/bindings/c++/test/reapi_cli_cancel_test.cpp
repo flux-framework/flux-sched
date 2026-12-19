@@ -424,14 +424,13 @@ static int test_cancel_bad_writer ()
     ok (rc == -1 && errno == EINVAL,
         "cancel with scheduling.writer=fluxion:notaformat fails with EINVAL");
 
-    // "notfluxion:somethingelse" -> not a fluxion writer -> format used verbatim,
-    // which is not a known reader.
+    // "notfluxion:somethingelse" -> not a fluxion writer -> the scheduling key
+    // is ignored per RFC 20 and R_lite is used (rv1exec), so cancel succeeds.
     std::string r_bad_writer =
         R"({"version": 1, "execution": {"R_lite": [{"rank": "0", "children": {"core": "0"}}]}, "scheduling": {"writer": "notfluxion:somethingelse"}})";
     errno = 0;
     rc = reapi_cli_t::cancel (h, jobid, r_bad_writer, false, full_removal);
-    ok (rc == -1 && errno == EINVAL,
-        "cancel with scheduling.writer=notfluxion:somethingelse fails with EINVAL");
+    ok (rc == 0, "cancel with scheduling.writer=notfluxion:somethingelse ignores the key");
 
     delete rq;
     return 0;

@@ -12,7 +12,7 @@ set -e
 flux module remove -f sched-simple &&
 flux module remove -f sched-fluxion-qmanager &&
 flux module remove -f sched-fluxion-resource &&
-flux kvs get resource.R | jq ".scheduling = \"nonsense\"" > local_R &&
+flux kvs get resource.R | jq ".scheduling = ${2:-\"nonsense\"}" > local_R &&
 flux kvs put resource.R="$(cat local_R)" &&
 flux module reload resource &&
 flux module load sched-fluxion-resource load-format="${1}" &&
@@ -107,6 +107,18 @@ test_expect_success 'jobid span/tag/alloc output shows no vertices' '
     test $(flux ion-resource find -q --format=jgf jobid-tag=${jobid}) = null &&
     test $(flux ion-resource find -q --format=jgf jobid-alloc=${jobid}) = null &&
     test $(flux ion-resource find -q --format=jgf sched-now=allocated) = null
+'
+
+test_expect_success 'scheduling key from a foreign writer is ignored' '
+    flux alloc -t15s -N1 ./load_nonsense_scheduling_key.sh rv1exec \
+        "{writer: \"TreePool\"}"
+'
+
+test_expect_success 'scheduling key with unknown fluxion writer fails' '
+    test_must_fail flux alloc -t15s -N1 ./load_nonsense_scheduling_key.sh \
+        rv1exec "{writer: \"fluxion:bogus\"}" &&
+    flux job attach $(flux job last) 2>&1 \
+        | grep "unrecognized reader URI fluxion:bogus"
 '
 
 test_expect_success 'remove manually loaded modules' '

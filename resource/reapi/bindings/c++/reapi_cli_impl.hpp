@@ -289,6 +289,7 @@ int reapi_cli_t::update_allocate (void *h,
         uint64_t dur = (expiration > tstart) ? static_cast<uint64_t> (expiration - tstart) : 0;
         duration = dur ? dur : static_cast<uint64_t> (SYSTEM_MAX_DURATION);
 
+        scheduling = fluxion_scheduling (scheduling);
         // scheduling JGF present: re-encode it as the traverser input string
         if (scheduling) {
             char *s = nullptr;
@@ -1245,7 +1246,7 @@ int resource_query_t::remove_job (const uint64_t jobid, const std::string &R, bo
     }
 
     // Check for scheduling key - if absent, use rv1exec for execution.R_lite
-    scheduling = json_object_get (r_obj, "scheduling");
+    scheduling = fluxion_scheduling (json_object_get (r_obj, "scheduling"));
     if (!scheduling) {
         format = "rv1exec";
         reader_input = R;

@@ -14,6 +14,7 @@
 #include <string>
 #include <memory>
 #include <flux/core/types.h>
+#include <jansson.h>
 #include "resource/readers/resource_reader_base.hpp"
 
 namespace Flux {
@@ -21,6 +22,14 @@ namespace resource_model {
 
 bool known_resource_reader (const std::string &name);
 std::shared_ptr<resource_reader_base_t> create_resource_reader (const std::string &name);
+
+/*! Return the RFC 20 scheduling key of R if it is addressed to fluxion,
+ *  or nullptr if its writer is another scheduler, which per RFC 20 SHALL be
+ *  ignored.  The key is addressed to fluxion if its writer is absent or has
+ *  the "fluxion" scheme.  A non-string writer is returned for the caller to
+ *  reject.
+ */
+json_t *fluxion_scheduling (json_t *scheduling);
 
 /*! Map an RFC 20/40 scheduling.writer URI to the name of the reader that can
  *  parse the R it was written with.
