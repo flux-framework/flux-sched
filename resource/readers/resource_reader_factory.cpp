@@ -15,6 +15,8 @@ extern "C" {
 }
 
 #include <cstdio>
+#include <cstring>
+#include <string_view>
 #include "resource/readers/resource_reader_factory.hpp"
 #include "resource/readers/resource_reader_grug.hpp"
 #include "resource/readers/resource_reader_hwloc.hpp"
@@ -65,6 +67,16 @@ std::shared_ptr<resource_reader_base_t> create_resource_reader (const std::strin
         reader = nullptr;
     }
     return reader;
+}
+
+json_t *fluxion_scheduling (json_t *scheduling)
+{
+    const char *writer = json_string_value (json_object_get (scheduling, "writer"));
+
+    // Compare the URI scheme, i.e. the writer up to any ':', to "fluxion"
+    if (writer && std::string_view (writer, strcspn (writer, ":")) != "fluxion")
+        return nullptr;
+    return scheduling;
 }
 
 std::string reader_name_from_writer (const char *writer_uri, flux_error_t *errp)
