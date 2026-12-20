@@ -27,6 +27,10 @@ typedef enum match_op_t {
     MATCH_SATISFIABILITY,
     MATCH_WITHOUT_ALLOCATING,
     MATCH_WITHOUT_ALLOCATING_FUTURE,
+    /* Both ops below commit resources ahead of use; the committed window
+     * is idle until preemptible jobs (planned) can fill it. */
+    MATCH_RESERVE,
+    MATCH_DEFERRED_ALLOCATE,
     END_MATCH_OP_T
 } match_op_t;
 
