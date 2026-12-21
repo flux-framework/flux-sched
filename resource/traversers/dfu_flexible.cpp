@@ -151,6 +151,11 @@ void dfu_flexible_t::prime_jobspec (std::vector<Resource> &resources,
                                     std::unordered_map<resource_type_t, int64_t> &to_parent)
 {
     subsystem_t subsystem = m_match->dom_subsystem ();
+    // The minimum over the sibling slots at this level: they are
+    // alternatives, so a subtree only needs what the smallest one needs.
+    std::unordered_map<resource_type_t, int64_t> slot_min;
+    bool have_slots = false;
+
     for (auto &resource : resources) {
         // If the resource is requested as exclusive in the
         // jobspec, add it to the matcher's exclusive resource
@@ -158,29 +163,38 @@ void dfu_flexible_t::prime_jobspec (std::vector<Resource> &resources,
         // includes shadow resources) is emitted.
         if (resource.exclusive == Jobspec::tristate_t::TRUE)
             m_match->add_exclusive_resource_type (resource.type);
-        // Use minimum requirement because you don't want to prune search
-        // as far as a subtree satisfies the minimum requirement
-        accum_if (subsystem, resource.type, resource.count.min, to_parent);
+        // Rebuild the aggregate, so priming the same jobspec again does
+        // not add to the values of an earlier pass
+        resource.user_data.clear ();
         prime_jobspec (resource.with, resource.user_data);
 
-        // Or slots should use a minimum of values rather than an accumulation
-        // otherwise possible matches may be filtered out
-        if (resource.type == slot_rt or resource.type == xor_slot_rt) {
+        if (resource.type == slot_rt || resource.type == xor_slot_rt) {
+            // An or slot contributes its minimum requirement. A type
+            // that one alternative does not request contributes zero,
+            // whichever order the alternatives are listed in.
+            std::unordered_map<resource_type_t, int64_t> need;
             for (const auto &aggregate : resource.user_data) {
-                min_if (subsystem,
-                        aggregate.first,
-                        resource.count.min * aggregate.second,
-                        to_parent);
+                if (m_match->is_pruning_type (subsystem, aggregate.first))
+                    need[aggregate.first] = resource.count.min * aggregate.second;
             }
-            // If there are Or Slots that do not contain a resource type
-            // then we should not consider that resource type for pruning
-            for (const auto &aggregate : to_parent) {
-                if (resource.user_data.find (aggregate.first) == resource.user_data.end ()) {
-                    min_if (subsystem, aggregate.first, 0, to_parent);
+            if (!have_slots) {
+                slot_min = std::move (need);
+                have_slots = true;
+            } else {
+                for (auto it = slot_min.begin (); it != slot_min.end ();) {
+                    auto n = need.find (it->first);
+                    if (n == need.end ()) {
+                        it = slot_min.erase (it);
+                        continue;
+                    }
+                    it->second = std::min (it->second, n->second);
+                    ++it;
                 }
             }
-
         } else {
+            // Use minimum requirement because you don't want to prune
+            // search as far as a subtree satisfies the minimum requirement
+            accum_if (subsystem, resource.type, resource.count.min, to_parent);
             for (const auto &aggregate : resource.user_data) {
                 accum_if (subsystem,
                           aggregate.first,
@@ -189,6 +203,9 @@ void dfu_flexible_t::prime_jobspec (std::vector<Resource> &resources,
             }
         }
     }
+    // Required siblings add up; the or slots add only their minimum
+    for (const auto &aggregate : slot_min)
+        accum_if (subsystem, aggregate.first, aggregate.second, to_parent);
 }
 
 int dfu_flexible_t::select (std::vector<Jobspec::Resource> &resources,
@@ -495,23 +512,37 @@ int dfu_flexible_t::prune_resources (const jobmeta_t &meta,
                                      vtx_t u,
                                      const std::vector<Jobspec::Resource> &resources)
 {
-    int rc = 0;
+    // Sibling slots are alternatives: they prune the subtree only if all
+    // of them fail. Other resources are required, so any failure prunes.
+    bool have_slots = false;
+    bool slot_fits = false;
+    int slot_errno = 0;
+
     for (const auto &resource : resources) {
-        if ((*m_graph)[u].type != resource.type && resource.type != slot_rt)
+        if (resource.type == slot_rt) {
+            have_slots = true;
+            if (slot_fits)
+                continue;
+            if (by_subplan (meta, s, u, resource) == 0)
+                slot_fits = true;
+            else
+                slot_errno = errno;
+            continue;
+        }
+        if ((*m_graph)[u].type != resource.type)
             continue;
         // Prune by exclusivity checker
-        if (resource.type != slot_rt && (rc = by_excl (meta, s, u, exclusive, resource)) == -1)
-            break;
-        // Prune by the subtree planner quantities, exclude slots
-        if (resource.type != slot_rt && (rc = by_subplan (meta, s, u, resource)) == -1)
-            break;
-        // Prune by the subtree planner quantities for slots only
-        if (resource.type == slot_rt && (rc = by_subplan (meta, s, u, resource)) == -1)
-            continue;
+        if (by_excl (meta, s, u, exclusive, resource) == -1)
+            return -1;
+        // Prune by the subtree planner quantities
+        if (by_subplan (meta, s, u, resource) == -1)
+            return -1;
     }
-
-done:
-    return rc;
+    if (have_slots && !slot_fits) {
+        errno = slot_errno;
+        return -1;
+    }
+    return 0;
 }
 /*
  * vi:tabstop=4 shiftwidth=4 expandtab

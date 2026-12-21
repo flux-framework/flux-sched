@@ -1,0 +1,23 @@
+attributes:
+  system:
+    duration: 3600
+resources:
+- count: 1
+  label: possible
+  type: slot
+  with:
+  - count: 8
+    type: core
+- count: 1
+  label: impossible
+  type: slot
+  with:
+  - count: 200
+    type: core
+tasks:
+- command:
+  - app
+  count:
+    per_slot: 1
+  slot: possible
+version: 9999

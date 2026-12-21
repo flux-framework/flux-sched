@@ -1,0 +1,31 @@
+attributes:
+  system:
+    duration: 3600
+resources:
+- count: 4
+  label: g
+  type: slot
+  with:
+  - count: 1
+    type: socket
+    with:
+    - count: 16
+      type: core
+    - count: 1
+      type: gpu
+- count: 4
+  label: c
+  type: slot
+  with:
+  - count: 1
+    type: socket
+    with:
+    - count: 18
+      type: core
+tasks:
+- command:
+  - app
+  count:
+    per_slot: 1
+  slot: g
+version: 9999

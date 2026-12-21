@@ -1,0 +1,5 @@
+match allocate @TEST_SRCDIR@/data/resource/jobspecs/flexible/test017.yaml
+match allocate @TEST_SRCDIR@/data/resource/jobspecs/flexible/test018.yaml
+match allocate @TEST_SRCDIR@/data/resource/jobspecs/flexible/test019.yaml
+match allocate @TEST_SRCDIR@/data/resource/jobspecs/flexible/test023.yaml
+quit

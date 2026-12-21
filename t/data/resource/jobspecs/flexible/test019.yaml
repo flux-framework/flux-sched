@@ -1,0 +1,29 @@
+version: 9999
+resources:
+- type: slot
+  count: 1
+  label: a
+  with:
+  - type: socket
+    count: 1
+    with:
+    - type: core
+      count: 8
+- type: slot
+  count: 1
+  label: b
+  with:
+  - type: socket
+    count: 1
+    with:
+    - type: core
+      count: 8
+attributes:
+  system:
+    duration: 3600
+tasks:
+- command:
+  - app
+  slot: a
+  count:
+    per_slot: 1
