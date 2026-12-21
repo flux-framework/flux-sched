@@ -495,23 +495,37 @@ int dfu_flexible_t::prune_resources (const jobmeta_t &meta,
                                      vtx_t u,
                                      const std::vector<Jobspec::Resource> &resources)
 {
-    int rc = 0;
+    // Sibling slots are alternatives: they prune the subtree only if all
+    // of them fail. Other resources are required, so any failure prunes.
+    bool have_slots = false;
+    bool slot_fits = false;
+    int slot_errno = 0;
+
     for (const auto &resource : resources) {
-        if ((*m_graph)[u].type != resource.type && resource.type != slot_rt)
+        if (resource.type == slot_rt) {
+            have_slots = true;
+            if (slot_fits)
+                continue;
+            if (by_subplan (meta, s, u, resource) == 0)
+                slot_fits = true;
+            else
+                slot_errno = errno;
+            continue;
+        }
+        if ((*m_graph)[u].type != resource.type)
             continue;
         // Prune by exclusivity checker
-        if (resource.type != slot_rt && (rc = by_excl (meta, s, u, exclusive, resource)) == -1)
-            break;
-        // Prune by the subtree planner quantities, exclude slots
-        if (resource.type != slot_rt && (rc = by_subplan (meta, s, u, resource)) == -1)
-            break;
-        // Prune by the subtree planner quantities for slots only
-        if (resource.type == slot_rt && (rc = by_subplan (meta, s, u, resource)) == -1)
-            continue;
+        if (by_excl (meta, s, u, exclusive, resource) == -1)
+            return -1;
+        // Prune by the subtree planner quantities
+        if (by_subplan (meta, s, u, resource) == -1)
+            return -1;
     }
-
-done:
-    return rc;
+    if (have_slots && !slot_fits) {
+        errno = slot_errno;
+        return -1;
+    }
+    return 0;
 }
 /*
  * vi:tabstop=4 shiftwidth=4 expandtab
