@@ -195,4 +195,28 @@ test_expect_success "${test023_desc}" '
     test_cmp 023.R.out ${exp_dir}/023.R.out
 '
 
+cmds024="${cmd_dir}/cmds24.in"
+test024_desc="JGF: allocate or_slots whose last alternative does not fit"
+test_expect_success "${test024_desc}" '
+    sed "s~@TEST_SRCDIR@~${SHARNESS_TEST_SRCDIR}~g" ${cmds024} > cmds024 &&
+    ${query} -L ${jgf} -f jgf -S CA -P high -T flexible -t 024.R.out < cmds024 &&
+    test_cmp 024.R.out ${exp_dir}/024.R.out
+'
+
+cmds025="${cmd_dir}/cmds25.in"
+test025_desc="JGF: allocate or_slots whose last alternative does not fit using low policy"
+test_expect_success "${test025_desc}" '
+    sed "s~@TEST_SRCDIR@~${SHARNESS_TEST_SRCDIR}~g" ${cmds025} > cmds025 &&
+    ${query} -L ${jgf} -f jgf -S CA -P low -T flexible -t 025.R.out < cmds025 &&
+    test_cmp 025.R.out ${exp_dir}/025.R.out
+'
+
+cmds026="${cmd_dir}/cmds26.in"
+test026_desc="JGF: allocate or_slots whose last alternative does not fit using first policy"
+test_expect_success "${test026_desc}" '
+    sed "s~@TEST_SRCDIR@~${SHARNESS_TEST_SRCDIR}~g" ${cmds026} > cmds026 &&
+    ${query} -L ${jgf} -f jgf -S CA -P first -T flexible -t 026.R.out < cmds026 &&
+    test_cmp 026.R.out ${exp_dir}/026.R.out
+'
+
 test_done

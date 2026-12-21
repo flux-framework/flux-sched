@@ -15,6 +15,22 @@ catch_discover_tests(flexible_split_test
   TEST_PREFIX "resource traversers "
   )
 
+add_executable(flexible_prime_test
+  ${CMAKE_CURRENT_SOURCE_DIR}/flexible_prime_test.cpp
+  )
+target_link_libraries(flexible_prime_test PRIVATE resource Catch2::Catch2WithMain)
+target_include_directories(flexible_prime_test PRIVATE
+  ${CMAKE_SOURCE_DIR}
+  ${CMAKE_SOURCE_DIR}/resource
+  )
+target_compile_definitions(flexible_prime_test PRIVATE
+  CATCH_CONFIG_FAST_COMPILE=1
+  )
+add_sanitizers(flexible_prime_test)
+catch_discover_tests(flexible_prime_test
+  TEST_PREFIX "resource traversers "
+  )
+
 add_executable(jobmeta_test
   ${CMAKE_CURRENT_SOURCE_DIR}/jobmeta_test.cpp
   )
