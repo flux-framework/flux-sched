@@ -163,4 +163,36 @@ test_expect_success "${test019_desc}" '
     test_cmp 019.R.out ${exp_dir}/019.R.out
 '
 
+cmds020="${cmd_dir}/cmds20.in"
+test020_desc="JGF: allocate or_slots that work in their listed order"
+test_expect_success "${test020_desc}" '
+    sed "s~@TEST_SRCDIR@~${SHARNESS_TEST_SRCDIR}~g" ${cmds020} > cmds020 &&
+    ${query} -L ${jgf} -f jgf -S CA -P high -T flexible -t 020.R.out < cmds020 &&
+    test_cmp 020.R.out ${exp_dir}/020.R.out
+'
+
+cmds021="${cmd_dir}/cmds21.in"
+test021_desc="JGF: allocate or_slots with unequal counts"
+test_expect_success "${test021_desc}" '
+    sed "s~@TEST_SRCDIR@~${SHARNESS_TEST_SRCDIR}~g" ${cmds021} > cmds021 &&
+    ${query} -L ${jgf} -f jgf -S CA -P high -T flexible -t 021.R.out < cmds021 &&
+    test_cmp 021.R.out ${exp_dir}/021.R.out
+'
+
+cmds022="${cmd_dir}/cmds22.in"
+test022_desc="JGF: allocate or_slots with unequal counts in reverse order"
+test_expect_success "${test022_desc}" '
+    sed "s~@TEST_SRCDIR@~${SHARNESS_TEST_SRCDIR}~g" ${cmds022} > cmds022 &&
+    ${query} -L ${jgf} -f jgf -S CA -P high -T flexible -t 022.R.out < cmds022 &&
+    test_cmp 022.R.out ${exp_dir}/022.R.out
+'
+
+cmds023="${cmd_dir}/cmds23.in"
+test023_desc="JGF: allocate an or_slot whose alternatives need every socket"
+test_expect_success "${test023_desc}" '
+    sed "s~@TEST_SRCDIR@~${SHARNESS_TEST_SRCDIR}~g" ${cmds023} > cmds023 &&
+    ${query} -L ${jgf} -f jgf -S CA -P high -T flexible -t 023.R.out < cmds023 &&
+    test_cmp 023.R.out ${exp_dir}/023.R.out
+'
+
 test_done
