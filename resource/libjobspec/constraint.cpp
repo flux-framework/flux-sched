@@ -14,6 +14,8 @@ extern "C" {
 #endif
 }
 
+#include <cerrno>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 
@@ -58,6 +60,28 @@ class ConditionalConstraint : public Constraint {
     virtual YAML::Node as_yaml () const;
 };
 
+// Numeric comparison against the value of a named property (RFC 31).
+// Each operator (lt/le/gt/ge/eq/ne) takes one {property, value} object;
+// a resource with no value for the property does not match.
+class ComparisonConstraint : public Constraint {
+   public:
+    ComparisonConstraint (const std::string &, const YAML::Node &);
+    ComparisonConstraint () = default;
+    ~ComparisonConstraint () = default;
+
+    static bool is_comparison_operator (const std::string &op);
+
+   private:
+    enum class comp_op_t { LT, LE, GT, GE, EQ, NE };
+    std::string property;
+    comp_op_t op = comp_op_t::LT;
+    double target = 0.;
+
+   public:
+    virtual bool match (const Flux::resource_model::resource_t &resource) const;
+    virtual YAML::Node as_yaml () const;
+};
+
 std::unique_ptr<Constraint> Flux::Jobspec::constraint_parser (const YAML::Node &constraint)
 {
     YAML::const_iterator it;
@@ -88,6 +112,9 @@ std::unique_ptr<Constraint> Flux::Jobspec::constraint_parser (const YAML::Node &
     else if (operation == "and" || operation == "or" || operation == "not")
         return std::unique_ptr<ConditionalConstraint> (
             new ConditionalConstraint (operation, operands));
+    else if (ComparisonConstraint::is_comparison_operator (operation))
+        return std::unique_ptr<ComparisonConstraint> (
+            new ComparisonConstraint (operation, operands));
 
     std::string msg = "unknown constraint operator: " + operation;
     throw parse_error (constraint, msg.c_str ());
@@ -203,5 +230,117 @@ YAML::Node ConditionalConstraint::as_yaml () const
     YAML::Node node;
     for (auto &&constraint : values)
         node[op].push_back (constraint->as_yaml ());
+    return node;
+}
+
+// ComparisonConstraint implementation
+//
+
+bool ComparisonConstraint::is_comparison_operator (const std::string &op)
+{
+    return op == "lt" || op == "le" || op == "gt" || op == "ge" || op == "eq"
+           || op == "ne";
+}
+
+ComparisonConstraint::ComparisonConstraint (const std::string &operation, const YAML::Node &vals)
+{
+    if (operation == "lt")
+        op = comp_op_t::LT;
+    else if (operation == "le")
+        op = comp_op_t::LE;
+    else if (operation == "gt")
+        op = comp_op_t::GT;
+    else if (operation == "ge")
+        op = comp_op_t::GE;
+    else if (operation == "eq")
+        op = comp_op_t::EQ;
+    else if (operation == "ne")
+        op = comp_op_t::NE;
+
+    if (vals.size () != 1)
+        throw parse_error (
+            vals,
+            ("comparison operator '" + operation
+             + "' SHALL list exactly one conforming object")
+                .c_str ());
+
+    const YAML::Node &obj = vals[0];
+    if (!obj.IsMap ())
+        throw parse_error (
+            vals,
+            ("comparison operator '" + operation
+             + "' SHALL list exactly one conforming object")
+                .c_str ());
+    if (obj.size () != 2 || !obj["property"] || !obj["value"])
+        throw parse_error (
+            vals,
+            ("comparison operator '" + operation
+             + "' SHALL list exactly one conforming object")
+                .c_str ());
+
+    if (!obj["property"].IsScalar () || !obj["value"].IsScalar ())
+        throw parse_error (vals, "comparison value SHALL be a JSON number");
+
+    property = obj["property"].as<std::string> ();
+    if (property.empty ()
+        || property.find_first_of ("!&\'\"^`|()<>=") != std::string::npos)
+        throw parse_error (vals, ("invalid character in property '" + property + "'").c_str ());
+
+    try {
+        target = obj["value"].as<double> ();
+    } catch (...) {
+        throw parse_error (vals, "comparison value SHALL be a JSON number");
+    }
+    if (!std::isfinite (target))
+        throw parse_error (vals, "comparison value SHALL be a JSON number");
+}
+
+bool ComparisonConstraint::match (const Flux::resource_model::resource_t &r) const
+{
+    auto it = r.properties.find (property);
+    if (it == r.properties.end ())
+        return false;
+
+    char *endptr = nullptr;
+    errno = 0;
+    double value = strtod (it->second.c_str (), &endptr);
+    if (errno != 0 || endptr == it->second.c_str () || *endptr != '\0')
+        return false;
+    if (!std::isfinite (value))
+        return false;
+
+    switch (op) {
+        case comp_op_t::LT:
+            return value < target;
+        case comp_op_t::LE:
+            return value <= target;
+        case comp_op_t::GT:
+            return value > target;
+        case comp_op_t::GE:
+            return value >= target;
+        case comp_op_t::EQ:
+            return value == target;
+        case comp_op_t::NE:
+            return value != target;
+    }
+    return false;
+}
+
+YAML::Node ComparisonConstraint::as_yaml () const
+{
+    YAML::Node node;
+    YAML::Node obj;
+    obj["property"] = property;
+    obj["value"] = target;
+    std::string op_str;
+    switch (op) {
+        case comp_op_t::LT: op_str = "lt"; break;
+        case comp_op_t::LE: op_str = "le"; break;
+        case comp_op_t::GT: op_str = "gt"; break;
+        case comp_op_t::GE: op_str = "ge"; break;
+        case comp_op_t::EQ: op_str = "eq"; break;
+        case comp_op_t::NE: op_str = "ne"; break;
+    }
+    node[op_str].push_back (obj);
     return node;
 }
