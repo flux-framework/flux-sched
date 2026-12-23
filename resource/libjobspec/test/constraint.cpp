@@ -26,9 +26,9 @@ extern "C" {
 // fake resource type for testing
 struct resource : Flux::resource_model::resource_t {
     resource () {};
-    void add_property (std::string name)
+    void add_property (std::string name, std::string value)
     {
-        properties.insert (std::pair<std::string, std::string> (name, "t"));
+        properties.insert (std::pair<std::string, std::string> (name, value));
     }
 };
 
@@ -148,14 +148,101 @@ struct match_test match_tests[] = {
         "{\"ranks\": [\"1-3\"]}",
         false,
     },
+    {
+        "comparison on absent property does not match",
+        "{\"lt\": [{\"property\": \"absent\", \"value\": 400}]}",
+        false,
+    },
+    {
+        "comparison on non-numeric value does not match",
+        "{\"ge\": [{\"property\": \"yy\", \"value\": 1000}]}",
+        false,
+    },
+    {
+        "greater than works",
+        "{\"gt\": [{\"property\": \"numeric\", \"value\": 100}]}",
+        true,
+    },
+    {
+        "greater than at boundary does not match",
+        "{\"gt\": [{\"property\": \"numeric\", \"value\": 1000}]}",
+        false,
+    },
+    {
+        "lesser than works",
+        "{\"lt\": [{\"property\": \"numeric\", \"value\": 100}]}",
+        false,
+    },
+    {
+        "lesser than at boundary does not match",
+        "{\"lt\": [{\"property\": \"numeric\", \"value\": 1000}]}",
+        false,
+    },
+    {
+        "greater or equal at boundary matches",
+        "{\"ge\": [{\"property\": \"numeric\", \"value\": 1000}]}",
+        true,
+    },
+    {
+        "lesser or equal at boundary matches",
+        "{\"le\": [{\"property\": \"numeric\", \"value\": 1000}]}",
+        true,
+    },
+    {
+        "decimal threshold works",
+        "{\"gt\": [{\"property\": \"numeric\", \"value\": 999.5}]}",
+        true,
+    },
+    {
+        "negative threshold works",
+        "{\"gt\": [{\"property\": \"numeric\", \"value\": -5}]}",
+        true,
+    },
+    {
+        "equal at boundary matches",
+        "{\"eq\": [{\"property\": \"numeric\", \"value\": 1000}]}",
+        true,
+    },
+    {
+        "not equal at boundary does not match",
+        "{\"ne\": [{\"property\": \"numeric\", \"value\": 1000}]}",
+        false,
+    },
+    {
+        "not equal on absent property does not match",
+        "{\"ne\": [{\"property\": \"absent\", \"value\": 1000}]}",
+        false,
+    },
+    {
+        "comparison on empty value does not match",
+        "{\"lt\": [{\"property\": \"empty\", \"value\": 400}]}",
+        false,
+    },
+    {
+        "comparison inside and",
+        "{\"and\": [ {\"lt\": [{\"property\": \"numeric\", \"value\": 2000}]}, {\"properties\": [\"xx\"]} ]}",
+        true,
+    },
+    {
+        "comparison inside or",
+        "{\"or\": [ {\"lt\": [{\"property\": \"numeric\", \"value\": 500}]}, {\"gt\": [{\"property\": \"numeric\", \"value\": 500}]} ]}",
+        true,
+    },
+    {
+        "comparison inside not",
+        "{\"not\": [ {\"lt\": [{\"property\": \"numeric\", \"value\": 2000}]} ]}",
+        false,
+    },
     {NULL, NULL, false},
 };
 
 void test_match ()
 {
     resource resource;
-    resource.add_property ("xx");
-    resource.add_property ("yy");
+    resource.add_property ("xx", "t");
+    resource.add_property ("yy", "t");
+    resource.add_property ("numeric", "1000");
+    resource.add_property ("empty", "");
     resource.type = resource_model::node_rt;
     resource.name = "foo0";
     resource.basename = "foo";
@@ -253,6 +340,48 @@ struct validate_test validate_tests[] =
          "{\"ranks\": [\"5,1-\"]}",
          -1,
          "Invalid idset `5,1-'",
+     },
+     {
+         "comparison with multiple values fails",
+         "{\"lt\": [{\"property\": \"numeric\", \"value\": 500}, {\"property\": \"numeric\", \"value\": 100}]}",
+         -1,
+         "comparison operator 'lt' SHALL list exactly one conforming object",
+     },
+     {
+         "comparison without operator fails",
+         "{\"power\": [\"400\"]}",
+         -1,
+         "unknown constraint operator: power",
+     },
+     {
+         "comparison with non-number value fails",
+         "{\"lt\": [{\"property\": \"power\", \"value\": \"abc\"}]}",
+         -1,
+         "comparison value SHALL be a JSON number",
+     },
+     {
+         "comparison with empty array fails",
+         "{\"lt\": []}",
+         -1,
+         "comparison operator 'lt' SHALL list exactly one conforming object",
+     },
+     {
+         "comparison with invalid property name fails",
+         "{\"lt\": [{\"property\": \"po=wer\", \"value\": 400}]}",
+         -1,
+         "invalid character in property 'po=wer'",
+     },
+     {
+         "comparison with non-object operand fails",
+         "{\"lt\": [400]}",
+         -1,
+         "comparison operator 'lt' SHALL list exactly one conforming object",
+     },
+     {
+         "misspelled known operator still fails",
+         "{\"propertis\": [\"ssd\"]}",
+         -1,
+         "unknown constraint operator: propertis",
      },
      {NULL, NULL, 0, NULL}};
 

@@ -1,0 +1,176 @@
+{
+    "graph": {
+        "nodes": [
+            {
+                "id": "0",
+                "metadata": {
+                    "type": "cluster",
+                    "basename": "tiny",
+                    "name": "tiny0",
+                    "id": 0,
+                    "uniq_id": 0,
+                    "rank": -1,
+                    "exclusive": false,
+                    "unit": "",
+                    "size": 1,
+                    "paths": {
+                        "containment": "/tiny0"
+                    }
+                }
+            },
+            {
+                "id": "1",
+                "metadata": {
+                    "type": "node",
+                    "basename": "node",
+                    "name": "node0",
+                    "id": 0,
+                    "uniq_id": 1,
+                    "rank": 0,
+                    "exclusive": false,
+                    "unit": "",
+                    "size": 1,
+                    "paths": {
+                        "containment": "/tiny0/node0"
+                    },
+                    "properties": {
+                        "cpu_freq": "3600"
+                    }
+                }
+            },
+            {
+                "id": "2",
+                "metadata": {
+                    "type": "core",
+                    "basename": "core",
+                    "name": "core0",
+                    "id": 0,
+                    "uniq_id": 2,
+                    "rank": -1,
+                    "exclusive": true,
+                    "unit": "",
+                    "size": 1,
+                    "paths": {
+                        "containment": "/tiny0/node0/core0"
+                    }
+                }
+            },
+            {
+                "id": "3",
+                "metadata": {
+                    "type": "core",
+                    "basename": "core",
+                    "name": "core1",
+                    "id": 1,
+                    "uniq_id": 3,
+                    "rank": -1,
+                    "exclusive": true,
+                    "unit": "",
+                    "size": 1,
+                    "paths": {
+                        "containment": "/tiny0/node0/core1"
+                    }
+                }
+            },
+            {
+                "id": "4",
+                "metadata": {
+                    "type": "node",
+                    "basename": "node",
+                    "name": "node1",
+                    "id": 1,
+                    "uniq_id": 4,
+                    "rank": 1,
+                    "exclusive": false,
+                    "unit": "",
+                    "size": 1,
+                    "paths": {
+                        "containment": "/tiny0/node1"
+                    },
+                    "properties": {
+                        "cpu_freq": "2400",
+                        "ssd": "t"
+                    }
+                }
+            },
+            {
+                "id": "5",
+                "metadata": {
+                    "type": "core",
+                    "basename": "core",
+                    "name": "core0",
+                    "id": 0,
+                    "uniq_id": 5,
+                    "rank": -1,
+                    "exclusive": true,
+                    "unit": "",
+                    "size": 1,
+                    "paths": {
+                        "containment": "/tiny0/node1/core0"
+                    }
+                }
+            },
+            {
+                "id": "6",
+                "metadata": {
+                    "type": "core",
+                    "basename": "core",
+                    "name": "core1",
+                    "id": 1,
+                    "uniq_id": 6,
+                    "rank": -1,
+                    "exclusive": true,
+                    "unit": "",
+                    "size": 1,
+                    "paths": {
+                        "containment": "/tiny0/node1/core1"
+                    }
+                }
+            }
+        ],
+        "edges": [
+            {
+                "source": "0",
+                "target": "1",
+                "metadata": {
+                    "subsystem": "containment"
+                }
+            },
+            {
+                "source": "1",
+                "target": "2",
+                "metadata": {
+                    "subsystem": "containment"
+                }
+            },
+            {
+                "source": "1",
+                "target": "3",
+                "metadata": {
+                    "subsystem": "containment"
+                }
+            },
+            {
+                "source": "0",
+                "target": "4",
+                "metadata": {
+                    "subsystem": "containment"
+                }
+            },
+            {
+                "source": "4",
+                "target": "5",
+                "metadata": {
+                    "subsystem": "containment"
+                }
+            },
+            {
+                "source": "4",
+                "target": "6",
+                "metadata": {
+                    "subsystem": "containment"
+                }
+            }
+        ]
+    }
+}

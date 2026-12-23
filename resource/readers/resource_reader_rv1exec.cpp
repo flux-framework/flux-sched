@@ -30,7 +30,8 @@ using namespace Flux::resource_model;
 ////////////////////////////////////////////////////////////////////////////////
 
 int resource_reader_rv1exec_t::properties_t::insert (const std::string &res_type,
-                                                     const std::string &property)
+                                                     const std::string &name,
+                                                     const std::string &value)
 {
     if (m_properties.find (res_type) == m_properties.end ()) {
         auto res = m_properties.insert (
@@ -42,11 +43,7 @@ int resource_reader_rv1exec_t::properties_t::insert (const std::string &res_type
             return -1;
         }
     }
-    auto res2 = m_properties[res_type].insert (std::pair<std::string, std::string> (property, ""));
-    if (!res2.second) {
-        errno = ENOMEM;
-        return -1;
-    }
+    m_properties[res_type].emplace (name, value);
     return 0;
 }
 
@@ -574,6 +571,7 @@ int resource_reader_rv1exec_t::build_pmap (json_t *properties,
     const char *key = nullptr;
     json_t *val = nullptr;
     struct idset *ranks = nullptr;
+    std::string name, value;
 
     json_object_foreach (properties, key, val) {
         unsigned rank = IDSET_INVALID_ID;
@@ -587,16 +585,16 @@ int resource_reader_rv1exec_t::build_pmap (json_t *properties,
             goto error;
         }
 
+        split_property (key, name, value);
+
         rank = idset_first (ranks);
         while (rank != IDSET_INVALID_ID) {
-            std::string prop = key;
-
             // When fine-grained resource property tagging use case comes along,
             // the following code can be extended: fetching @resource_type and
             // add the property to the corresponding resource_type vertices.
             // For now, we just add the property to compute node vertices.
             if (pmap.find (rank) != pmap.end ()) {
-                if (pmap[rank].insert ("node", key) < 0)
+                if (pmap[rank].insert ("node", name, value) < 0)
                     goto error;
             } else {
                 auto res = pmap.insert (std::pair<unsigned, properties_t> (rank, properties_t ()));
@@ -604,7 +602,7 @@ int resource_reader_rv1exec_t::build_pmap (json_t *properties,
                     errno = ENOMEM;
                     goto error;
                 }
-                if (pmap[rank].insert ("node", key) < 0)
+                if (pmap[rank].insert ("node", name, value) < 0)
                     goto error;
             }
             rank = idset_next (ranks, rank);

@@ -127,6 +127,21 @@ error:
     return -1;
 }
 
+void resource_reader_base_t::split_property (const std::string &property,
+                                             std::string &name,
+                                             std::string &value) const
+{
+    std::size_t pos = property.find ('=');
+
+    if (pos == std::string::npos || pos == 0 || pos == (property.size () - 1)) {
+        name = property;
+        value = "";
+        return;
+    }
+    name = property.substr (0, pos);
+    value = property.substr (pos + 1);
+}
+
 int resource_reader_base_t::get_hostname_suffix (const std::string &hn, int64_t &id) const
 {
     if (hn == "") {
