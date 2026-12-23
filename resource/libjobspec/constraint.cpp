@@ -16,6 +16,7 @@ extern "C" {
 
 #include <cerrno>
 #include <cstdlib>
+#include <charconv>
 #include <iostream>
 #include <string>
 
@@ -301,10 +302,10 @@ bool ComparisonConstraint::match (const Flux::resource_model::resource_t &r) con
     if (it == r.properties.end ())
         return false;
 
-    char *endptr = nullptr;
-    errno = 0;
-    double value = strtod (it->second.c_str (), &endptr);
-    if (errno != 0 || endptr == it->second.c_str () || *endptr != '\0')
+    double value;
+    auto [ptr, ec] = std::from_chars (
+        it->second.data (), it->second.data () + it->second.size (), value);
+    if (ec != std::errc {} || ptr != it->second.data () + it->second.size ())
         return false;
     if (!std::isfinite (value))
         return false;
