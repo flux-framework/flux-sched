@@ -121,6 +121,11 @@ class resource_reader_rv1exec_t : public resource_reader_base_t {
      */
     bool is_allowlist_supported () override;
 
+    /*! Read the execution slot count, or zero when absent.
+     *  With no rank map available, count the distinct ranks in R_lite.
+     */
+    static int unpack_nslots (json_t *rv1, int64_t &nslots, size_t nranks = 0);
+
    private:
     class properties_t {
        public:

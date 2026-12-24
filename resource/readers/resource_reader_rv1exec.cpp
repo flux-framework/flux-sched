@@ -15,6 +15,7 @@ extern "C" {
 #include <flux/idset.h>
 }
 
+#include <climits>
 #include <map>
 #include <string>
 #include <jansson.h>
@@ -503,41 +504,70 @@ vtx_t resource_reader_rv1exec_t::add_or_update (resource_graph_t &g,
     return vtx;
 }
 
-int resource_reader_rv1exec_t::build_rmap (json_t *rlite, std::map<unsigned, unsigned> &rmap)
+static struct idset *unpack_ranks (json_t *rlite)
 {
-    int i;
     size_t index;
-    unsigned rank;
     json_t *entry = nullptr;
     const char *ranks = nullptr;
     struct idset *ids = nullptr;
-    struct idset *r_ids = nullptr;
 
-    if (!rlite) {
+    if (!json_is_array (rlite)) {
         errno = EINVAL;
-        goto error;
+        return nullptr;
     }
     if (!(ids = idset_create (0, IDSET_FLAG_AUTOGROW)))
-        goto error;
-
-    // Create a global rank set that combines all ranks from R_lite array
+        return nullptr;
     json_array_foreach (rlite, index, entry) {
         if (json_unpack (entry, "{s:s}", "rank", &ranks) < 0) {
             errno = EINVAL;
             goto error;
         }
-        if (!(r_ids = idset_decode (ranks)))
+        if (idset_decode_add (ids, ranks, -1, nullptr) < 0)
             goto error;
-
-        rank = idset_first (r_ids);
-        while (rank != IDSET_INVALID_ID) {
-            if (idset_set (ids, rank) < 0)
-                goto error;
-
-            rank = idset_next (r_ids, rank);
-        }
-        idset_destroy (r_ids);
     }
+    return ids;
+
+error:
+    idset_destroy (ids);
+    return nullptr;
+}
+
+int resource_reader_rv1exec_t::unpack_nslots (json_t *rv1, int64_t &nslots, size_t nranks)
+{
+    json_t *execution = json_object_get (rv1, "execution");
+    json_t *value = json_object_get (execution, "nslots");
+
+    nslots = 0;
+    if (!value)
+        return 0;
+    // Flux Shell uses an int and needs at least one slot per rank.
+    json_int_t count = json_integer_value (value);
+    if (!json_is_integer (value) || count <= 0 || count > INT_MAX) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (nranks == 0) {
+        struct idset *ids = unpack_ranks (json_object_get (execution, "R_lite"));
+        if (!ids)
+            return -1;
+        nranks = idset_count (ids);
+        idset_destroy (ids);
+    }
+    if (static_cast<size_t> (count) < nranks) {
+        errno = EINVAL;
+        return -1;
+    }
+    nslots = count;
+    return 0;
+}
+
+int resource_reader_rv1exec_t::build_rmap (json_t *rlite, std::map<unsigned, unsigned> &rmap)
+{
+    int i;
+    unsigned rank;
+    struct idset *ids = unpack_ranks (rlite);
+    if (!ids)
+        return -1;
 
     // A rank map mapping mononically increasing ranks to consecutive IDs from 0
     i = 0;
@@ -563,7 +593,6 @@ int resource_reader_rv1exec_t::build_rmap (json_t *rlite, std::map<unsigned, uns
     return 0;
 
 error:
-    idset_destroy (r_ids);
     idset_destroy (ids);
     return -1;
 }
@@ -881,6 +910,7 @@ int resource_reader_rv1exec_t::unpack_internal (resource_graph_t &g,
     json_t *rlite = nullptr;
     json_t *nodelist = nullptr;
     json_t *properties = nullptr;
+    int64_t nslots = 0;
     struct hostlist *hlist = nullptr;
     std::map<unsigned, unsigned> rmap;
     std::map<unsigned, properties_t> pmap;
@@ -907,6 +937,8 @@ int resource_reader_rv1exec_t::unpack_internal (resource_graph_t &g,
     // Create rank-to-0-based-index mapping.
     if (build_rmap (rlite, rmap) < 0)
         goto ret;
+    if (unpack_nslots (rv1, nslots, rmap.size ()) < 0)
+        goto ret;
     if (build_pmap (properties, pmap) < 0)
         goto ret;
     if (!(hlist = hostlist_create ()))
@@ -929,6 +961,7 @@ int resource_reader_rv1exec_t::unpack_internal (resource_graph_t &g,
     if (unpack_rlite (g, m, rlite, hlist, rmap, pmap, update_data) < 0)
         goto ret;
 
+    m_nslots = nslots;
     rc = 0;
 
 ret:
@@ -1071,6 +1104,7 @@ int resource_reader_rv1exec_t::update (resource_graph_t &g,
 
     if ((rc = unpack_internal (g, m, rv1, update_data)) == -1) {
         undo_vertices (g, update_data);
+        m_nslots = 0;
     }
 
 ret:

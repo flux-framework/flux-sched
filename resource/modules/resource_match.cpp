@@ -29,6 +29,7 @@ extern "C" {
 #include "resource/schema/resource_graph.hpp"
 #include "resource/readers/resource_reader_factory.hpp"
 #include "resource/readers/resource_reader_jgf.hpp"
+#include "resource/readers/resource_reader_rv1exec.hpp"
 #include "resource/traversers/dfu.hpp"
 #include "resource/jobinfo/jobinfo.hpp"
 #include "resource/policies/dfu_match_policy_factory.hpp"
@@ -1350,6 +1351,7 @@ static int parse_R (std::shared_ptr<resource_ctx_t> &ctx,
                     std::string &R_graph_fmt,
                     int64_t &starttime,
                     uint64_t &duration,
+                    int64_t &nslots,
                     std::string &format)
 {
     int rc = 0;
@@ -1404,6 +1406,10 @@ static int parse_R (std::shared_ptr<resource_ctx_t> &ctx,
         goto freemem_out;
     }
     if (graph != NULL) {
+        if ((rc = resource_reader_rv1exec_t::unpack_nslots (o, nslots)) < 0) {
+            flux_log_error (ctx->h, "%s: invalid execution.nslots", __FUNCTION__);
+            goto freemem_out;
+        }
         if (!(jgf_str = json_dumps (graph, JSON_INDENT (0)))) {
             rc = -1;
             errno = ENOMEM;
@@ -1510,6 +1516,7 @@ static int run (std::shared_ptr<resource_ctx_t> &ctx,
                 const std::string &R,
                 int64_t at,
                 uint64_t duration,
+                int64_t nslots,
                 std::string &format)
 {
     int rc = 0;
@@ -1554,6 +1561,7 @@ static int run (std::shared_ptr<resource_ctx_t> &ctx,
                   static_cast<intmax_t> (jobid));
         goto out;
     }
+    rd->set_nslots (nslots);
     if ((rc = tr.run (R, ctx->writers, rd, jobid, at, duration)) < 0) {
         flux_log (ctx->h,
                   LOG_ERR,
@@ -1639,13 +1647,14 @@ int run_update (std::shared_ptr<resource_ctx_t> &ctx,
     std::chrono::duration<double> elapsed;
     std::string R_graph_fmt;
     std::string format;
+    int64_t nslots = 0;
 
     start = std::chrono::system_clock::now ();
-    if ((rc = parse_R (ctx, R, R_graph_fmt, at, duration, format)) < 0) {
+    if ((rc = parse_R (ctx, R, R_graph_fmt, at, duration, nslots, format)) < 0) {
         flux_log_error (ctx->h, "%s: parsing R", __FUNCTION__);
         goto done;
     }
-    if ((rc = run (ctx, jobid, R_graph_fmt, at, duration, format)) < 0) {
+    if ((rc = run (ctx, jobid, R_graph_fmt, at, duration, nslots, format)) < 0) {
         elapsed = std::chrono::system_clock::now () - start;
         overhead = elapsed.count ();
         update_match_perf (overhead, jobid, false);

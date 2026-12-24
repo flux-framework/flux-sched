@@ -1,0 +1,4 @@
+match allocate @TEST_SRCDIR@/data/resource/jobspecs/nslots/slot2-core1.yaml
+match satisfiability @TEST_SRCDIR@/data/resource/jobspecs/nslots/slot4-core1.yaml
+match allocate @TEST_SRCDIR@/data/resource/jobspecs/nslots/slot1-socket1-core4.yaml
+quit
