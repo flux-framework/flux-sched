@@ -170,6 +170,9 @@ void relation_infra_t::set_for_trav_update (uint64_t needs, int exclusive, uint6
     m_needs = needs;
     m_sequence_number = sequence_number;
     m_exclusive = exclusive;
+    // Discard any role left by an uncommitted select () before enforce ()
+    // assigns the current role.
+    m_slot_role = slot_role_t::NONE;
 }
 
 uint64_t relation_infra_t::get_needs () const
@@ -195,6 +198,21 @@ uint64_t relation_infra_t::get_weight () const
 void relation_infra_t::set_weight (uint64_t weight)
 {
     m_weight = weight;
+}
+
+relation_infra_t::slot_role_t relation_infra_t::get_slot_role () const
+{
+    return m_slot_role;
+}
+
+void relation_infra_t::set_slot_role (relation_infra_t::slot_role_t slot_role)
+{
+    m_slot_role = slot_role;
+}
+
+bool relation_infra_t::is_slot_leader () const
+{
+    return m_slot_role == relation_infra_t::slot_role_t::LEADER;
 }
 
 }  // namespace resource_model
