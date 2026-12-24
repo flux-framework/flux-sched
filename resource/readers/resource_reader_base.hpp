@@ -155,6 +155,14 @@ class resource_reader_base_t {
      */
     int get_host_basename (const std::string &hn, std::string &basename) const;
 
+    /*! Preserve the execution slot count when reading a scheduling graph.
+     */
+    void set_nslots (int64_t nslots);
+
+    /*! Slot count from the last update, or zero for inputs without a count.
+     */
+    int64_t get_nslots () const;
+
     /*! Clear the error message string.
      */
     void clear_err_message ();
@@ -168,6 +176,7 @@ class resource_reader_base_t {
     int split_hostname (const std::string &hn, std::string &basename, int64_t &id) const;
     std::set<std::string> allowlist;
     std::string m_err_msg = "";
+    int64_t m_nslots = 0;
 };
 
 }  // namespace resource_model

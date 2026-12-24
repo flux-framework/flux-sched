@@ -25,6 +25,7 @@ extern "C" {
 #include <boost/algorithm/string.hpp>
 #include "resource/reapi/bindings/c++/reapi_cli.hpp"
 #include "resource/readers/resource_reader_factory.hpp"
+#include "resource/readers/resource_reader_rv1exec.hpp"
 #include "resource/config/system_defaults.hpp"
 
 namespace Flux {
@@ -248,6 +249,7 @@ int reapi_cli_t::update_allocate (void *h,
     struct timeval st, et;
     json_t *o = nullptr;
     json_t *scheduling = nullptr;
+    int64_t nslots = 0;
     int version = 0;
     double tstart = 0.0, expiration = 0.0;
 
@@ -292,6 +294,11 @@ int reapi_cli_t::update_allocate (void *h,
         // scheduling JGF present: re-encode it as the traverser input string
         if (scheduling) {
             char *s = nullptr;
+            if (resource_reader_rv1exec_t::unpack_nslots (o, nslots) < 0) {
+                m_err_msg += __FUNCTION__;
+                m_err_msg += ": ERROR: invalid execution.nslots\n";
+                goto out;
+            }
             if (!(s = json_dumps (scheduling, JSON_COMPACT))) {
                 m_err_msg += __FUNCTION__;
                 m_err_msg += ": ERROR: can't encode scheduling JGF\n";
@@ -334,6 +341,7 @@ int reapi_cli_t::update_allocate (void *h,
         goto out;
     }
 
+    rd->set_nslots (nslots);
     gettimeofday (&st, NULL);
 
     {

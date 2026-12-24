@@ -147,6 +147,15 @@ int resource_reader_base_t::get_host_basename (const std::string &hn, std::strin
     return split_hostname (hn, basename, id);
 }
 
+void resource_reader_base_t::set_nslots (int64_t nslots)
+{
+    m_nslots = nslots;
+}
+
+int64_t resource_reader_base_t::get_nslots () const
+{
+    return m_nslots;
+}
 /*
  * vi:tabstop=4 shiftwidth=4 expandtab
  */

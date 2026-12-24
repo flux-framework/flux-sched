@@ -69,6 +69,10 @@ class match_writers_t {
     {
         return 0;
     }
+    virtual int emit_nslots (int64_t nslots)
+    {
+        return 0;
+    }
     int compress_ids (std::stringstream &o, const std::vector<int64_t> &ids);
     int compress_hosts (const std::vector<std::string> &hosts,
                         const char *hostlist_init,
@@ -226,6 +230,7 @@ class rlite_match_writers_t : public match_writers_t {
     rlite_match_writers_t &operator= (const rlite_match_writers_t &w);
     virtual ~rlite_match_writers_t ();
 
+    int64_t rank_count () const;
     bool empty () override;
     int emit_json (json_t **o, json_t **aux = nullptr) override;
     virtual int emit (std::stringstream &out, bool newline);
@@ -276,6 +281,7 @@ class rv1_match_writers_t : public match_writers_t {
                   bool excl_parent) override;
     virtual int emit_tm (int64_t start_tm, int64_t end_tm);
     virtual int emit_attrs (const std::string &k, const std::string &v);
+    virtual int emit_nslots (int64_t nslots) override;
 
    protected:
     virtual jgf_match_writers_t &get_jgf ();
@@ -286,6 +292,7 @@ class rv1_match_writers_t : public match_writers_t {
     rlite_match_writers_t rlite;
     int64_t m_starttime = 0;
     int64_t m_expiration = 0;
+    int64_t m_nslots = 0;
     std::map<std::string, std::string> m_attrs;
     jgf_match_writers_t jgf_writer;
 };
@@ -305,11 +312,13 @@ class rv1_nosched_match_writers_t : public match_writers_t {
                   bool exclusive,
                   bool excl_parent) override;
     virtual int emit_tm (int64_t start_tm, int64_t end_tm);
+    virtual int emit_nslots (int64_t nslots) override;
 
    private:
     rlite_match_writers_t rlite;
     int64_t m_starttime = 0;
     int64_t m_expiration = 0;
+    int64_t m_nslots = 0;
 };
 
 /*! R Version 1 with JGF shorthand writer

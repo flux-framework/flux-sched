@@ -593,6 +593,14 @@ rlite_match_writers_t::~rlite_match_writers_t ()
 {
 }
 
+int64_t rlite_match_writers_t::rank_count () const
+{
+    int64_t count = 0;
+    for (const auto &entry : m_gl_gatherer)
+        count += entry.second.size ();
+    return count;
+}
+
 bool rlite_match_writers_t::empty ()
 {
     return m_gl_gatherer.empty ();
@@ -997,7 +1005,7 @@ int rv1_match_writers_t::emit_json (json_t **j_o, json_t **aux)
         goto ret;
     }
     if (json_object_get (rlite_aux_o, "properties")) {
-        if (!(o = json_pack ("{s:i s:{s:o s:O s:O s:I s:I} s:o}",
+        if (!(o = json_pack ("{s:i s:{s:o s:O s:O s:I s:I s:o*} s:o}",
                              "version",
                              1,
                              "execution",
@@ -1011,6 +1019,8 @@ int rv1_match_writers_t::emit_json (json_t **j_o, json_t **aux)
                              m_starttime,
                              "expiration",
                              m_expiration,
+                             "nslots",
+                             m_nslots > 0 ? json_integer (m_nslots) : NULL,
                              "scheduling",
                              jgf_o))) {
             json_decref (rlite_o);
@@ -1021,7 +1031,7 @@ int rv1_match_writers_t::emit_json (json_t **j_o, json_t **aux)
             goto ret;
         }
     } else {
-        if (!(o = json_pack ("{s:i s:{s:o s:O s:I s:I} s:o}",
+        if (!(o = json_pack ("{s:i s:{s:o s:O s:I s:I s:o*} s:o}",
                              "version",
                              1,
                              "execution",
@@ -1033,6 +1043,8 @@ int rv1_match_writers_t::emit_json (json_t **j_o, json_t **aux)
                              m_starttime,
                              "expiration",
                              m_expiration,
+                             "nslots",
+                             m_nslots > 0 ? json_integer (m_nslots) : NULL,
                              "scheduling",
                              jgf_o))) {
             json_decref (rlite_o);
@@ -1128,6 +1140,14 @@ int rv1_match_writers_t::emit_attrs (const std::string &k, const std::string &v)
     return 0;
 }
 
+int rv1_match_writers_t::emit_nslots (int64_t nslots)
+{
+    // Note: Storage ranks may have no task slots. Flux Shell needs at least one per rank.
+    // This is a temporary workaround! 
+    m_nslots = nslots >= rlite.rank_count () ? nslots : 0;
+    return 0;
+}
+
 jgf_match_writers_t &rv1_match_writers_t::get_jgf ()
 {
     return jgf_writer;
@@ -1153,7 +1173,7 @@ int rv1_nosched_match_writers_t::emit_json (json_t **j_o, json_t **aux)
     if ((rc = rlite.emit_json (&rlite_o, &rlite_aux_o)) < 0)
         goto ret;
     if (json_object_get (rlite_aux_o, "properties")) {
-        if (!(*j_o = json_pack ("{s:i s:{s:o s:O s:O s:I s:I}}",
+        if (!(*j_o = json_pack ("{s:i s:{s:o s:O s:O s:I s:I s:o*}}",
                                 "version",
                                 1,
                                 "execution",
@@ -1166,7 +1186,9 @@ int rv1_nosched_match_writers_t::emit_json (json_t **j_o, json_t **aux)
                                 "starttime",
                                 m_starttime,
                                 "expiration",
-                                m_expiration))) {
+                                m_expiration,
+                                "nslots",
+                                m_nslots > 0 ? json_integer (m_nslots) : NULL))) {
             json_decref (rlite_o);
             json_decref (rlite_aux_o);
             rc = -1;
@@ -1174,7 +1196,7 @@ int rv1_nosched_match_writers_t::emit_json (json_t **j_o, json_t **aux)
             goto ret;
         }
     } else {
-        if (!(*j_o = json_pack ("{s:i s:{s:o s:O s:I s:I}}",
+        if (!(*j_o = json_pack ("{s:i s:{s:o s:O s:I s:I s:o*}}",
                                 "version",
                                 1,
                                 "execution",
@@ -1185,7 +1207,9 @@ int rv1_nosched_match_writers_t::emit_json (json_t **j_o, json_t **aux)
                                 "starttime",
                                 m_starttime,
                                 "expiration",
-                                m_expiration))) {
+                                m_expiration,
+                                "nslots",
+                                m_nslots > 0 ? json_integer (m_nslots) : NULL))) {
             json_decref (rlite_o);
             json_decref (rlite_aux_o);
             rc = -1;
@@ -1243,8 +1267,14 @@ int rv1_nosched_match_writers_t::emit_tm (int64_t start_tm, int64_t end_tm)
     return 0;
 }
 
+int rv1_nosched_match_writers_t::emit_nslots (int64_t nslots)
+{
+    m_nslots = nslots >= rlite.rank_count () ? nslots : 0;
+    return 0;
+}
+
 ////////////////////////////////////////////////////////////////////////////////
-// RV1 Nosched Writers Class Method Definitions
+// RV1 Shorthand Writers Class Method Definitions
 ////////////////////////////////////////////////////////////////////////////////
 
 jgf_match_writers_t &rv1_shorthand_match_writers_t::get_jgf ()
