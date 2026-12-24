@@ -1,0 +1,10 @@
+INFO: =============================
+INFO: No matching resources found
+INFO: JOBID=1
+INFO: =============================
+{"version": 1, "execution": {"R_lite": [{"rank": "0-1", "children": {"core": "0-3"}}], "nodelist": ["node[0-1]"], "starttime": 0, "expiration": 3600, "nslots": 2}}
+INFO: =============================
+INFO: JOBID=2
+INFO: RESOURCES=ALLOCATED
+INFO: SCHEDULED AT=Now
+INFO: =============================
