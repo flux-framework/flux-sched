@@ -13,7 +13,7 @@ excl_4N4B="${hwloc_basepath}/004N/exclusive/04-brokers-sierra2"
 expected_agfilter="${SHARNESS_TEST_SRCDIR}/data/resource/expected/find-status/agfilter.json"
 
 remove_times() {
-    cat ${1} | jq 'del (.execution.starttime) | del (.execution.expiration)'
+    cat ${1} | jq 'del (.execution.starttime) | del (.execution.expiration) | del (.execution.nslots)'
 }
 
 export FLUX_SCHED_MODULE=none

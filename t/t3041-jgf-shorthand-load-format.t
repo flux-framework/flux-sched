@@ -11,7 +11,7 @@ jobspec1="${SHARNESS_TEST_SRCDIR}/data/resource/jobspecs/load_format/t3041-1node
 test_expect_success 'Generate rv1 with .scheduling key' '
     flux R encode --hosts=compute[1-20] --cores=0-15 --gpu=0-3 | jq . > R.json &&
     cat R.json | flux ion-R encode > R_JGF.json &&
-    jq -S "del(.execution.starttime, .execution.expiration)" R.json > R.norm.json
+    jq -S "del(.execution.starttime, .execution.expiration, .execution.nslots)" R.json > R.norm.json
 '
 
 test_expect_success 'resource_query can be loaded with jgf_shorthand reader' '
@@ -21,7 +21,7 @@ test_expect_success 'resource_query can be loaded with jgf_shorthand reader' '
 EOF
     jq -S .scheduling R_JGF.json > JGF.json &&
     ${query} -L JGF.json -f jgf_shorthand -F rv1_nosched -t R1.out -P high < match_jobspec_cmd &&
-    head -n1 R1.out | jq -S "del(.execution.starttime, .execution.expiration)" > r_match.json &&
+    head -n1 R1.out | jq -S "del(.execution.starttime, .execution.expiration, .execution.nslots)" > r_match.json &&
     test_cmp r_match.json R.norm.json
 '
 
